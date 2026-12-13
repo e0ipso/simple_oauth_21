@@ -8,7 +8,7 @@ okf_version: '0.1'
 > This index only orients you; leaves hold the durable guidance. Open at least one relevant leaf before acting.
 
 ## Subfolders
-_None._
+- Load [`drupal/`](drupal/index.md) for more information on General knowledge and best practices for Drupal projects.
 
 ## Conventions (how we build)
 _None yet._
