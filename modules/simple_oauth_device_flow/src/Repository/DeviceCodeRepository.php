@@ -112,8 +112,8 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
           throw new \InvalidArgumentException('Invalid device authorization data.');
         }
         $this->assertReferences($deviceCodeEntity);
-        // Check for existing device code with same identifier.
-        $existing = $this->getDeviceCodeEntityByDeviceCode($deviceCodeEntity->getIdentifier());
+        // Check for existing device code with same stored identifier.
+        $existing = $this->getStorage()->load($deviceCodeEntity->id());
         if ($existing !== NULL) {
           throw UniqueTokenIdentifierConstraintViolationException::create();
         }
@@ -129,7 +129,7 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
         $deviceCodeEntity->save();
       }
       else {
-        $this->withLockedCode($deviceCodeEntity->getIdentifier(), function (DeviceCode $current) use ($deviceCodeEntity): void {
+        $this->withLockedCode((string) $deviceCodeEntity->id(), function (DeviceCode $current) use ($deviceCodeEntity): void {
           // League persists both polling snapshots and user decisions here.
           // Polling may update its timestamp, never the authorization fields.
           if ($deviceCodeEntity->getUserIdentifier() !== NULL) {
@@ -168,8 +168,9 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
    */
   public function getDeviceCodeEntityByDeviceCode(string $deviceCode): ?DeviceCodeEntityInterface {
     try {
+      // Always hash the input, so a stolen stored hash is not a credential.
       $entities = $this->entityTypeManager->getStorage('oauth2_device_code')->loadByProperties([
-        'device_code' => $deviceCode,
+        'device_code' => DeviceCode::hashDeviceCode($deviceCode),
       ]);
 
       if (empty($entities)) {
@@ -182,6 +183,9 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
         return NULL;
       }
 
+      // League revokes the code with getIdentifier() after it issues tokens,
+      // so the loaded entity must return the raw code.
+      $entity->setIdentifier($deviceCode);
       $this->attachScopeProvider($entity);
       $this->attachClientToDeviceCode($entity);
       return $entity;
@@ -251,7 +255,7 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
    */
   public function revokeDeviceCode(string $codeId): void {
     try {
-      $this->withLockedCode($codeId, function (DeviceCode $entity): void {
+      $this->withLockedCode(DeviceCode::hashDeviceCode($codeId), function (DeviceCode $entity): void {
         // Revocation is idempotent and retains the first decision timestamp.
         if (((int) $entity->get('authorized_at')->value === 0)) {
           $entity->set('authorized_at', $this->getCurrentTime());
@@ -293,12 +297,7 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
         return TRUE;
       }
 
-      // Revocation retains a decision timestamp and clears the user.
-      $authorized = $entity->get('authorized')->value;
-      $user_id = $entity->get('user_id')->target_id;
-      $authorized_at = $entity->get('authorized_at')->value;
-
-      return !$authorized && !empty($authorized_at) && empty($user_id);
+      return $entity->isRevoked();
     }
     catch (\Exception $e) {
       $this->logger->error('Failed to check device code revocation status: @exception_type', [
@@ -350,7 +349,7 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
    * Updates the retained polling API from current persistent state.
    *
    * @param string $identifier
-   *   The device identifier.
+   *   The stored device identifier, DeviceCode::id().
    * @param int $now
    *   The polling time.
    * @param int $interval
@@ -413,7 +412,7 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
    * Serializes mutations and reloads storage after acquiring the code lock.
    *
    * @param string $identifier
-   *   The device identifier.
+   *   The stored device identifier, DeviceCode::id().
    * @param callable $operation
    *   The operation to run against the fresh entity.
    * @param bool $allow_missing

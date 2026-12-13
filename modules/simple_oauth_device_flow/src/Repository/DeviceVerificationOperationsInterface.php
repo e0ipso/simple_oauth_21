@@ -8,14 +8,22 @@ use League\OAuth2\Server\Entities\DeviceCodeEntityInterface;
 
 /**
  * Defines the repository operations required by device verification forms.
+ *
+ * Storage holds only the hash of each device code, so the stored identifier,
+ * DeviceCode::id(), is DeviceCode::hashDeviceCode() of the raw device code.
+ * Each method states which of the two values it takes.
  */
 interface DeviceVerificationOperationsInterface extends UserCodeLookupInterface {
 
   /**
-   * Reloads a bound request for the consent display.
+   * Looks up a request by its raw device code.
+   *
+   * Implementations look up the hash of the raw device code. They never
+   * accept the stored identifier here, because a stored hash must not work as
+   * a credential.
    *
    * @param string $deviceCode
-   *   The device identifier stored in server-side form state.
+   *   The raw device code that the client sent.
    *
    * @return \League\OAuth2\Server\Entities\DeviceCodeEntityInterface|null
    *   The request with its client hydrated, or NULL when unavailable.
@@ -26,7 +34,7 @@ interface DeviceVerificationOperationsInterface extends UserCodeLookupInterface 
    * Records a decision against fresh persistent state under a shared lock.
    *
    * @param string $identifier
-   *   The device request identifier.
+   *   The stored device identifier, DeviceCode::id(), not the raw device code.
    * @param string $user_id
    *   The authenticated user's identifier.
    * @param bool $approved
@@ -43,7 +51,7 @@ interface DeviceVerificationOperationsInterface extends UserCodeLookupInterface 
    * Checks whether the persisted request is revoked or unavailable.
    *
    * @param string $codeId
-   *   The device identifier.
+   *   The raw device code that the client sent, not the stored identifier.
    *
    * @return bool
    *   TRUE for revoked, missing or expired codes, or on lookup failure.

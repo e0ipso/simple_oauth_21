@@ -15,6 +15,10 @@ use League\OAuth2\Server\Entities\DeviceCodeEntityInterface;
  * inject it separately into DeviceCodeService for cleanup and statistics.
  * Without maintenance, cleanup logs failure and returns zero; scheduled cleanup
  * remains due for retry, and statistics include an error.
+ *
+ * Storage holds only the hash of each device code, so the stored identifier,
+ * DeviceCode::id(), is DeviceCode::hashDeviceCode() of the raw device code.
+ * Each method states which of the two values it takes.
  */
 interface DeviceCodeLifecycleOperationsInterface {
 
@@ -35,10 +39,14 @@ interface DeviceCodeLifecycleOperationsInterface {
   public function persistDeviceCode(DeviceCodeEntityInterface $deviceCodeEntity): void;
 
   /**
-   * Looks up a device identifier.
+   * Looks up a request by its raw device code.
+   *
+   * Implementations look up the hash of the raw device code. They never
+   * accept the stored identifier here, because a stored hash must not work as
+   * a credential.
    *
    * @param string $deviceCode
-   *   The device identifier.
+   *   The raw device code that the client sent.
    *
    * @return \League\OAuth2\Server\Entities\DeviceCodeEntityInterface|null
    *   The request, or NULL when unavailable.
@@ -49,7 +57,7 @@ interface DeviceCodeLifecycleOperationsInterface {
    * Updates the retained polling API from current persistent state.
    *
    * @param string $identifier
-   *   The device identifier.
+   *   The stored device identifier, DeviceCode::id(), not the raw device code.
    * @param int $now
    *   The polling time.
    * @param int $interval

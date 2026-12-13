@@ -184,7 +184,7 @@ final class DeviceCodeService {
       $current_time = $this->time->getCurrentTime();
       $polling_interval = $this->settings->getPollingInterval();
       $remaining_time = $this->deviceCodeRepository->recordPolling(
-        $deviceCode->getIdentifier(), $current_time, $polling_interval,
+        (string) $deviceCode->id(), $current_time, $polling_interval,
       );
       if ($remaining_time > 0) {
         return [
