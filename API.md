@@ -428,9 +428,12 @@ another client. Ownership denial leaves the token unchanged. A 200 response
 therefore does not prove that the supplied token existed or was revoked.
 
 Successful revocation marks and saves the resolved token as revoked. It does not
-delete the token entity or automatically revoke its associated access or refresh
-tokens. Revoked access tokens fail subsequent Bearer authentication, and revoked
-refresh tokens cannot be exchanged for new tokens.
+delete the token entity. The revocation of a refresh token also revokes the
+access token that was issued with it, as RFC 7009 section 2.1 recommends, so
+introspection then reports that access token as inactive. The revocation of an
+access token does not revoke its refresh token. Revoked access tokens fail
+subsequent Bearer authentication, and revoked refresh tokens cannot be exchanged
+for new tokens.
 
 #### Status and error responses
 

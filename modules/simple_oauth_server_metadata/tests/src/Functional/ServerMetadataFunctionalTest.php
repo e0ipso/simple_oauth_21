@@ -1334,10 +1334,27 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
 
   /**
    * Tests revocation of refresh tokens.
+   *
+   * The access token of the same grant is also revoked (RFC 7009 section 2.1).
    */
   protected function helperRefreshTokenRevocation(): void {
+    // The access token of another grant authenticates introspection. It is
+    // issued first, because a save of a consumer deletes its tokens.
+    $introspecting_client = Consumer::create([
+      'label' => 'Introspecting client',
+      'client_id' => 'introspecting_client_id',
+      'secret' => 'introspecting_client_secret',
+      'confidential' => TRUE,
+    ]);
+    $introspecting_client->save();
+    [$other_access_token, $other_access_token_value] = $this->issueToken($introspecting_client, 'introspecting_client_secret');
+
     // Create a refresh token.
-    [$refreshToken, $token_value] = $this->issueToken($this->testClient, $this->clientSecret, 'refresh_token');
+    [$refreshToken, $token_value, $issued] = $this->issueToken($this->testClient, $this->clientSecret, 'refresh_token');
+    $lookup = $this->container->get('simple_oauth_server_metadata.token_lookup');
+    $grant_access_token = $lookup->resolveToken($issued['access_token'])['token'] ?? NULL;
+    $this->assertInstanceOf(Oauth2TokenInterface::class, $grant_access_token);
+    $this->assertTrue($this->introspect($issued['access_token'], $other_access_token_value)['active']);
 
     $credentials = base64_encode('test_client_id:' . $this->clientSecret);
 
@@ -1352,9 +1369,36 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
 
     // Verify refresh token was revoked.
     $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$refreshToken->id()]);
+    $storage->resetCache();
     $reloadedToken = $storage->load($refreshToken->id());
     $this->assertTrue($reloadedToken->isRevoked());
+    $this->assertTrue($storage->load($grant_access_token->id())->isRevoked());
+    $this->assertNull($lookup->resolveToken($issued['access_token']));
+    $this->assertFalse($storage->load($other_access_token->id())->isRevoked());
+
+    // Introspection reports the access token of the grant as inactive.
+    $this->assertSame(['active' => FALSE], $this->introspect($issued['access_token'], $other_access_token_value));
+  }
+
+  /**
+   * Introspects a token with Bearer authentication.
+   *
+   * @param string $token_value
+   *   The token to introspect.
+   * @param string $bearer_token
+   *   The access token that authenticates the request.
+   *
+   * @return array
+   *   The decoded introspection response.
+   */
+  private function introspect(string $token_value, string $bearer_token): array {
+    $response = $this->post(Url::fromRoute('simple_oauth_server_metadata.token_introspection'), [
+      'token' => $token_value,
+    ], [
+      'headers' => ['Authorization' => 'Bearer ' . $bearer_token],
+    ]);
+    $this->assertSame(200, $response->getStatusCode());
+    return Json::decode((string) $response->getBody());
   }
 
   /**

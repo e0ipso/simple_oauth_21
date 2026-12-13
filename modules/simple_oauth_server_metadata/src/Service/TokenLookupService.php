@@ -57,8 +57,10 @@ final class TokenLookupService {
    * @param string $token_value
    *   The token representation issued to the client.
    *
-   * @return array{token: \Drupal\simple_oauth\Entity\Oauth2TokenInterface, client_id: string, scope: ?string, issuer: ?string}|null
-   *   The token and authenticated metadata, or NULL for an invalid token.
+   * @return array{token: \Drupal\simple_oauth\Entity\Oauth2TokenInterface, client_id: string, scope: ?string, issuer: ?string, grant_access_token_id: ?string}|null
+   *   The token and authenticated metadata, or NULL for an invalid token. For
+   *   a refresh token, grant_access_token_id is the identifier of the access
+   *   token that was issued with it, from the encrypted payload.
    *
    * @throws \Drupal\Component\Plugin\Exception\InvalidPluginDefinitionException
    * @throws \Drupal\Component\Plugin\Exception\PluginNotFoundException
@@ -67,6 +69,7 @@ final class TokenLookupService {
   public function resolveToken(string $token_value): ?array {
     $scope = NULL;
     $issuer = NULL;
+    $grant_access_token_id = NULL;
     if (substr_count($token_value, '.') === 2) {
       // The resource server trims the header value, but the parser below reads
       // the exact value. A value with surrounding white space is not a token
@@ -121,6 +124,9 @@ final class TokenLookupService {
       $identifier = $payload['refresh_token_id'] ?? NULL;
       $client_id = $payload['client_id'] ?? NULL;
       $scope = implode(' ', $payload['scopes']);
+      if (is_string($payload['access_token_id'] ?? NULL) && $payload['access_token_id'] !== '') {
+        $grant_access_token_id = $payload['access_token_id'];
+      }
       $bundle = 'refresh_token';
     }
 
@@ -150,7 +156,13 @@ final class TokenLookupService {
       return NULL;
     }
 
-    return ['token' => $token, 'client_id' => $client_id, 'scope' => $scope, 'issuer' => $issuer];
+    return [
+      'token' => $token,
+      'client_id' => $client_id,
+      'scope' => $scope,
+      'issuer' => $issuer,
+      'grant_access_token_id' => $grant_access_token_id,
+    ];
   }
 
 }
