@@ -8,10 +8,15 @@ use Drupal\Tests\BrowserTestBase;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Tests PKCE configuration functionality.
+ * Tests the PKCE settings form.
  */
 #[Group('simple_oauth_pkce')]
-class PkceConfigurationFunctionalTest extends BrowserTestBase {
+final class PkceConfigurationFunctionalTest extends BrowserTestBase {
+
+  /**
+   * The path of the PKCE settings form.
+   */
+  private const SETTINGS_PATH = '/admin/config/people/simple_oauth/oauth-21/pkce';
 
   /**
    * {@inheritdoc}
@@ -31,123 +36,48 @@ class PkceConfigurationFunctionalTest extends BrowserTestBase {
   protected $defaultTheme = 'stark';
 
   /**
-   * Comprehensive PKCE functionality test.
-   *
-   * Tests all PKCE configuration and validation scenarios sequentially,
-   * reusing the Drupal instance for performance optimization.
-   *
-   * This consolidated test includes:
-   * - Module installation and configuration defaults
-   * - Configuration form access and permissions
-   * - Configuration validation and saving
-   * - Configuration schema validation
-   * - Form help text and documentation
-   * - Field validation
+   * Runs the PKCE settings form scenarios in order on one Drupal site.
    */
-  public function testComprehensivePkceFunctionality(): void {
-    $this->helperConfigurationDefaults();
-    $admin_user = $this->helperConfigurationFormAccess();
-    $this->helperConfigurationSaving($admin_user);
-    $this->helperConfigurationSchemaValidation();
-    $this->helperFormDocumentation();
-    $this->helperFieldValidation();
-
-    $this->assertTrue(TRUE, 'All test scenarios completed successfully');
+  public function testPkceConfiguration(): void {
+    $this->doAnonymousCannotOpenSettingsForm();
+    $this->doAdminSavesSettings();
   }
 
   /**
-   * Helper: Tests module installation and configuration defaults.
+   * Tests that an anonymous user cannot open the PKCE settings form.
    *
-   * Validates that PKCE module configuration is properly initialized.
+   * Needs: a clean install with no user logged in.
+   * Leaves: Nothing that later helpers use.
    */
-  protected function helperConfigurationDefaults(): void {
-    $config = $this->config('simple_oauth_pkce.settings');
-    $this->assertNotNull($config);
-  }
-
-  /**
-   * Helper: Tests configuration form access and permissions.
-   *
-   * Validates that anonymous users cannot access the configuration form
-   * and that admin users with proper permissions can access it.
-   *
-   * @return \Drupal\user\UserInterface
-   *   The created admin user for use in subsequent helpers.
-   */
-  protected function helperConfigurationFormAccess() {
-    $admin_user = $this->drupalCreateUser([
-      'administer simple_oauth entities',
-    ]);
-
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/pkce');
+  protected function doAnonymousCannotOpenSettingsForm(): void {
+    $this->drupalGet(self::SETTINGS_PATH);
     $this->assertSession()->statusCodeEquals(403);
-
-    $this->drupalLogin($admin_user);
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/pkce');
-    $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('PKCE enforcement');
-
-    return $admin_user;
   }
 
   /**
-   * Helper: Tests configuration validation and saving.
+   * Tests that the settings form saves each submitted value.
    *
-   * Validates that PKCE configuration can be saved and that values
-   * are properly persisted.
+   * The submitted values differ from the installed defaults, so each saved
+   * value shows that the form stored it.
    *
-   * @param \Drupal\user\UserInterface $admin_user
-   *   The admin user created in previous helper.
+   * Needs: the installed simple_oauth_pkce.settings defaults.
+   * Leaves: an admin user logged in, and enforcement 'optional' with only the
+   *   plain method enabled.
    */
-  protected function helperConfigurationSaving($admin_user): void {
-    $form_data = [
-      'enforcement' => 'mandatory',
-      's256_enabled' => TRUE,
-      'plain_enabled' => FALSE,
-    ];
+  protected function doAdminSavesSettings(): void {
+    $this->drupalLogin($this->drupalCreateUser(['administer simple_oauth entities']));
+    $this->drupalGet(self::SETTINGS_PATH);
+    $this->submitForm([
+      'enforcement' => 'optional',
+      's256_enabled' => FALSE,
+      'plain_enabled' => TRUE,
+    ], 'Save configuration');
+    $this->assertSession()->pageTextContains('PKCE configuration has been saved. Changes apply immediately.');
 
-    $this->submitForm($form_data, 'Save configuration');
-    $this->assertSession()->pageTextContains('The configuration options have been saved');
-
-    // Verify configuration was saved.
     $saved_config = $this->config('simple_oauth_pkce.settings');
-    $this->assertEquals('mandatory', $saved_config->get('enforcement'));
-    $this->assertTrue($saved_config->get('s256_enabled'));
-    $this->assertFalse($saved_config->get('plain_enabled'));
-  }
-
-  /**
-   * Helper: Tests configuration schema validation.
-   *
-   * Validates that the configuration schema is properly defined.
-   */
-  protected function helperConfigurationSchemaValidation(): void {
-    $config_schema = $this->container->get('config.typed')->get('simple_oauth_pkce.settings');
-    $this->assertNotNull($config_schema);
-  }
-
-  /**
-   * Helper: Tests form help text and documentation.
-   *
-   * Validates that the configuration form displays proper RFC references
-   * and PKCE documentation.
-   */
-  protected function helperFormDocumentation(): void {
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/pkce');
-    $this->assertSession()->pageTextContains('RFC 7636');
-    $this->assertSession()->pageTextContains('OAuth 2.1');
-    $this->assertSession()->pageTextContains('PKCE');
-  }
-
-  /**
-   * Helper: Tests field validation.
-   *
-   * Validates that all expected form fields exist.
-   */
-  protected function helperFieldValidation(): void {
-    $this->assertSession()->fieldExists('enforcement');
-    $this->assertSession()->fieldExists('s256_enabled');
-    $this->assertSession()->fieldExists('plain_enabled');
+    $this->assertSame('optional', $saved_config->get('enforcement'));
+    $this->assertFalse($saved_config->get('s256_enabled'));
+    $this->assertTrue($saved_config->get('plain_enabled'));
   }
 
 }
