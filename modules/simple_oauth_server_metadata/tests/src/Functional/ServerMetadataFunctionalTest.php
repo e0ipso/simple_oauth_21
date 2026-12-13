@@ -242,6 +242,7 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     $this->doIntrospectionInactiveTokens();
     $this->doIntrospectionInactivePrincipals();
     $this->doIntrospectionResponseFormat();
+    $this->doTokenParameterMustBeString();
     $this->doRevocationLifecycle();
     $this->doGlobalPkceEnforcement();
     $this->doLanguageNeutralDiscovery();
@@ -981,6 +982,34 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     $this->assertIsString($json['scope'], 'scope field is string');
     $this->assertIsString($json['username'], 'username field is string');
     $this->assertSame('Bearer', $json['token_type'], 'token_type is Bearer');
+  }
+
+  /**
+   * Tests that a token parameter that is not a string is refused.
+   *
+   * RFC 7009 section 2.2.1 and RFC 7662 section 2.3 expect invalid_request.
+   *
+   * Needs: the test client and the introspection tokens.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doTokenParameterMustBeString(): void {
+    [$token, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
+    $bearer = ['Authorization' => 'Bearer ' . $this->user1AuthToken];
+    foreach ([
+      $this->postRevocationRequest(['token' => [$token_value]], $this->basicAuthHeader()),
+      $this->postIntrospectionRequest(['token' => [$this->validToken]], $bearer),
+    ] as $response) {
+      $this->assertSame(400, $response->getStatusCode());
+      $this->assertSame('invalid_request', Json::decode((string) $response->getBody())['error']);
+    }
+    $this->assertTokenRevoked($token, FALSE);
+
+    // Control: a string token with a token_type_hint array still works.
+    $response = $this->postIntrospectionRequest(['token' => $this->validToken, 'token_type_hint' => ['access_token']], $bearer);
+    $this->assertTrue(Json::decode((string) $response->getBody())['active']);
+    $response = $this->postRevocationRequest(['token' => $token_value, 'token_type_hint' => ['access_token']], $this->basicAuthHeader());
+    $this->assertSame(200, $response->getStatusCode());
+    $this->assertTokenRevoked($token, TRUE);
   }
 
   /**

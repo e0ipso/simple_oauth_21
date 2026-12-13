@@ -113,9 +113,9 @@ final class TokenRevocationController extends ControllerBase {
         );
       }
 
-      // Extract required token parameter from POST body.
-      $token = $request->request->get('token');
-      if (empty($token)) {
+      // InputBag::get() throws for an array, which would become a 500.
+      $token = $request->request->all()['token'] ?? NULL;
+      if (!is_string($token) || $token === '') {
         return new JsonResponse(
           [
             'error' => 'invalid_request',
@@ -124,15 +124,6 @@ final class TokenRevocationController extends ControllerBase {
           Response::HTTP_BAD_REQUEST
         );
       }
-
-      // Extract optional token_type_hint parameter.
-      // Per RFC 7009 Section 2.1, this parameter is optional and provides a
-      // hint about the token type. Our implementation handles both access and
-      // refresh tokens automatically, so this hint is not needed for
-      // revocation logic.
-      $tokenTypeHint = $request->request->get('token_type_hint');
-      // Prevent unused variable warning - accepted per RFC 7009.
-      unset($tokenTypeHint);
 
       // Core's session CSRF check gates permission-based ownership bypass.
       $bypassOwnership = $this->account !== NULL

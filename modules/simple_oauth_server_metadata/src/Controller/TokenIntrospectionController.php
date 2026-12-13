@@ -158,9 +158,10 @@ final class TokenIntrospectionController extends ControllerBase {
         );
       }
 
-      // Extract required token parameter from POST body.
-      $tokenValue = $request->request->get('token');
-      if (empty($tokenValue)) {
+      // InputBag::get() throws for an array, which the catch below would
+      // hide as an inactive token instead of a malformed request.
+      $tokenValue = $request->request->all()['token'] ?? NULL;
+      if (!is_string($tokenValue) || $tokenValue === '') {
         return new JsonResponse(
           [
             'error' => 'invalid_request',
