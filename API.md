@@ -587,7 +587,7 @@ Retrieves protected resource metadata for resource server discovery.
   "resource": "https://example.com",
   "authorization_servers": ["https://example.com"],
   "scopes_supported": ["read", "write", "admin"],
-  "bearer_methods_supported": ["header", "body", "query"],
+  "bearer_methods_supported": ["header"],
   "resource_documentation": "https://example.com/docs/api"
 }
 ```

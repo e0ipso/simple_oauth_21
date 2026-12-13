@@ -65,8 +65,10 @@ class ResourceMetadataService implements CacheableDependencyInterface {
     $metadata['resource'] = $this->endpointDiscovery->getIssuer();
     $metadata['authorization_servers'] = [$this->endpointDiscovery->getIssuer()];
 
-    // Add bearer methods supported (default methods).
-    $metadata['bearer_methods_supported'] = ['header', 'body', 'query'];
+    // simple_oauth reads an access token only from the Authorization header.
+    // Advertise only that method, so that no client sends the token in the
+    // query string or in the request body.
+    $metadata['bearer_methods_supported'] = ['header'];
 
     // Add admin-configured fields.
     $config = $this->configFactory->get('simple_oauth_server_metadata.settings');
