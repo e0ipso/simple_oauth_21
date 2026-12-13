@@ -74,7 +74,7 @@ function simple_oauth_device_flow_post_update_hash_device_codes(array &$sandbox 
         ->fields(['device_code' => $hash])
         ->condition('device_code', $raw_id)
         ->execute();
-      // The entity type is not revisionable, so the revision ID column also
+      // The entity type has no revisions, so the revision ID column also
       // holds the entity ID.
       $connection->update('oauth2_device_code__scopes')
         ->fields(['entity_id' => $hash, 'revision_id' => $hash])
