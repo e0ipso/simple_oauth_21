@@ -688,6 +688,10 @@ configured default grant types that are in the allowed list.
 A grant type that is not accepted returns HTTP 400 with
 `error: "invalid_client_metadata"`.
 
+Each of the list fields `redirect_uris`, `contacts`, `grant_types` and
+`response_types` accepts a maximum of 10 values. A longer list returns HTTP 400
+with `error: "invalid_client_metadata"`.
+
 Redirects are validated as a complete list before any consumer is saved. Public
 web hosts require HTTPS, including when `application_type` is `native`. Explicit
 `application_type: "web"` permits only HTTPS redirects. Native clients may use
@@ -750,6 +754,7 @@ Same as POST request format. All fields are optional; only provided fields will 
 Redirects follow the same transport, shape and fragment policy as POST. A rejected
 list leaves the client's stored metadata unchanged. Omitting `redirect_uris`
 preserves existing redirects, including on existing native registrations.
+Each list field accepts a maximum of 10 values, as in POST.
 
 #### Response Format
 

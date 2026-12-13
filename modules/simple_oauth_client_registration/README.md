@@ -474,6 +474,10 @@ Registration accepts only the grant types in `allowed_grant_types` that have an 
 
 The grant type of a newly installed module is rejected until an administrator adds it to `allowed_grant_types`. The `implicit` and `password` grant types are always rejected, even when the setting lists them or a grant plugin provides them. They are also left out of the default grant types that a client gets when it omits `grant_types`. Only the `code` response type is accepted. A rejected grant type or response type returns 400 `invalid_client_metadata`.
 
+### Limits
+
+Each of the list fields `redirect_uris`, `contacts`, `grant_types` and `response_types` accepts a maximum of 10 values. This applies to registration and to updates. A request with more values returns 400 `invalid_client_metadata`.
+
 ### Self-Registered Clients
 
 Each visitor can register a client, and the site administrators do not review a client that the registration endpoint creates. The consumer field `registration_type` stores how a client was registered: `manual` for a client that the site creates, and `dynamic` for a client that registered itself. Only code sets this field. An empty or unknown value counts as self-registered. The installation of the module and the update hook for existing sites give each existing consumer the `manual` type. The update hook gives the `dynamic` type to each consumer that has a registration access token or the description that registration gives. Until the update hook runs, each consumer counts as self-registered.

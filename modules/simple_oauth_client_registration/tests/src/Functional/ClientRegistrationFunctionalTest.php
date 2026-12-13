@@ -110,6 +110,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $this->doClientManagement();
     $this->doRegistrationTokenAuthentication();
     $this->doRegistrationErrorConditions();
+    $this->doRegistrationLimitsListValues();
     $this->doRegistrationEndpointAdvertised();
     $this->doRedirectUriFragmentsAreAtomic();
     $this->doRedirectTransportValidationIsAtomic();
@@ -222,6 +223,44 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
       ]);
       $this->assertEquals(400, $response->getStatusCode(), "Case '$case': the request is rejected.");
       $this->assertEquals('invalid_client_metadata', Json::decode((string) $response->getBody())['error'], "Case '$case': the error code is correct.");
+    }
+  }
+
+  /**
+   * Tests that each list field of the client metadata has at most 10 values.
+   *
+   * Needs: a site with registration open and authorization_code allowed.
+   * Leaves: one more registered client.
+   */
+  protected function doRegistrationLimitsListValues(): void {
+    $redirect_uris = array_map(static fn (int $i): string => 'https://example.com/callback/' . $i, range(1, 11));
+    $send = function (string $method, string $path, array $metadata, array $headers = []): array {
+      $response = $this->httpClient->request($method, $this->buildUrl($path), [
+        RequestOptions::JSON => $metadata,
+        RequestOptions::HEADERS => $headers,
+        RequestOptions::HTTP_ERRORS => FALSE,
+      ]);
+      return [$response->getStatusCode(), Json::decode((string) $response->getBody())];
+    };
+    [$status, $registration] = $send('POST', '/oauth/register', ['redirect_uris' => array_slice($redirect_uris, 0, 10)]);
+    $this->assertSame(201, $status, 'A list of 10 values is accepted.');
+
+    $headers = ['Authorization' => 'Bearer ' . $registration['registration_access_token']];
+    $over_limit = [
+      'redirect_uris' => $redirect_uris,
+      'contacts' => array_map(static fn (int $i): string => 'admin' . $i . '@example.com', range(1, 11)),
+      'grant_types' => array_fill(0, 11, 'authorization_code'),
+      'response_types' => array_fill(0, 11, 'code'),
+    ];
+    foreach ($over_limit as $field => $values) {
+      $metadata = [$field => $values] + ['redirect_uris' => [$redirect_uris[0]]];
+      foreach ([
+        'POST' => $send('POST', '/oauth/register', $metadata),
+        'PUT' => $send('PUT', '/oauth/register/' . $registration['client_id'], $metadata, $headers),
+      ] as $method => [$status, $body]) {
+        $this->assertSame(400, $status, "$method with 11 $field values");
+        $this->assertSame('invalid_client_metadata', $body['error'], "$method with 11 $field values");
+      }
     }
   }
 
