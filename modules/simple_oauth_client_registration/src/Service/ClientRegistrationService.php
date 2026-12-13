@@ -106,10 +106,6 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
       'grant_types' => $grant_types,
       'redirect' => $clientData->redirectUris,
       'confidential' => $is_confidential,
-      // A public client has no secret, so only PKCE stops a party that
-      // intercepts the authorization code. The simple_oauth field makes the
-      // grant require a code challenge without the optional PKCE module.
-      'pkce' => !$is_confidential,
       'roles' => ['authenticated'],
       'is_default' => FALSE,
       'third_party' => TRUE,
@@ -149,6 +145,11 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
 
     /** @var \Drupal\consumers\Entity\ConsumerInterface $consumer */
     $consumer = $this->entityTypeManager->getStorage('consumer')->create($values);
+    // A public client has no secret. PKCE keeps an intercepted code useless,
+    // also without the optional PKCE module.
+    if (!$is_confidential && $consumer->hasField('pkce')) {
+      $consumer->set('pkce', TRUE);
+    }
     $this->applyApplicationType($consumer, $clientData->applicationType);
     $this->validateConsumer($consumer);
     try {
