@@ -739,7 +739,7 @@ final class ServiceIntegrationTest extends KernelTestBase {
       $this->assertSame($s256_expected, $pkce->requiresS256Method($native), $name);
       $ordinary_expected = $enhanced === 'enhanced';
       $this->assertSame($ordinary_expected, $pkce->getConfiguration($ordinary)['enhanced_pkce_enabled'], $name);
-      $this->assertFalse($pkce->requiresS256Method($ordinary), $name);
+      $this->assertSame($ordinary_expected && $method === 'S256', $pkce->requiresS256Method($ordinary), $name);
     }
 
     foreach ([
@@ -1694,18 +1694,23 @@ final class ServiceIntegrationTest extends KernelTestBase {
   /**
    * Tests enhanced PKCE for all clients enforces the method for web clients.
    *
+   * The S256 requirement that requiresS256Method() reports matches the
+   * validation.
+   *
    * Needs: nothing; it resets consumers, policy records and settings first.
    * Leaves: consumers, policy records and settings that the next helper resets.
    */
   protected function doEnhancedPkceMethodForWebClients(): void {
     $this->resetNativeAppsState();
-    Consumer::create([
+    $client = Consumer::create([
       'label' => 'Enhanced web client',
       'client_id' => 'enhanced-web-client',
       'confidential' => FALSE,
       'redirect' => ['https://client.example/callback'],
       'native_app_override' => 'web',
-    ])->save();
+    ]);
+    $client->save();
+    $pkce = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
     $config = $this->config('simple_oauth_native_apps.settings');
     $subscriber = $this->container->get('simple_oauth_native_apps.pkce_validation_subscriber');
     $verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
@@ -1730,14 +1735,17 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $this->assertTrue($refused->hasResponse());
     $this->assertSame(400, $refused->getResponse()->getStatusCode());
     $this->assertFalse($authorize('S256')->hasResponse());
+    $this->assertTrue($pkce->requiresS256Method($client));
 
     $config->set('native.enforce', 'plain')->save();
     $this->assertTrue($authorize('S256')->hasResponse());
     $this->assertFalse($authorize('plain')->hasResponse());
+    $this->assertFalse($pkce->requiresS256Method($client));
 
     // The auto-detect policy keeps standard validation for web clients.
     $config->set('native.enhanced_pkce', 'auto-detect')->set('native.enforce', 'S256')->save();
     $this->assertFalse($authorize('plain')->hasResponse());
+    $this->assertFalse($pkce->requiresS256Method($client));
   }
 
   /**

@@ -127,6 +127,11 @@ final class PKCEEnhancementService {
   /**
    * Checks if S256 method is required for the client.
    *
+   * Enhanced PKCE validation applies the enforced method to each client that
+   * it selects, native or not, so the client type does not matter here. The
+   * result covers only the enhanced PKCE policy of this module, not the global
+   * policy of the PKCE module.
+   *
    * @param \Drupal\consumers\Entity\Consumer $client
    *   The OAuth client.
    *
@@ -135,8 +140,7 @@ final class PKCEEnhancementService {
    */
   public function requiresS256Method(Consumer $client): bool {
     return $this->nativeClientDetector->getEnforcedPkceMethod() === 'S256'
-      && $this->nativeClientDetector->requiresEnhancedPkce($client)
-      && $this->nativeClientDetector->isNativeClient($client);
+      && $this->nativeClientDetector->requiresEnhancedPkce($client);
   }
 
   /**
