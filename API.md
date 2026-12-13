@@ -780,6 +780,10 @@ curl -X PUT https://example.com/oauth/register/client_abc123 \
 - **404 Not Found**: Client not found
 - **403 Forbidden**: Update not permitted
 
+Each update removes the consent trust that an administrator gave the client, so
+users see the consent form again and the server logs a warning. The client
+registration README lists the changed fields. Secret rotation keeps the trust.
+
 ### DELETE /oauth/register/{client_id}
 
 Removes client registration.

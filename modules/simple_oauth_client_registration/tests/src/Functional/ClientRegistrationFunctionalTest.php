@@ -7,6 +7,7 @@ namespace Drupal\Tests\simple_oauth_client_registration\Functional;
 use Behat\Mink\Driver\BrowserKitDriver;
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Entity\EntityStorageException;
+use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\simple_oauth\Functional\SimpleOauthTestTrait;
 use Drupal\consumers\Entity\ConsumerInterface;
@@ -60,6 +61,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
    * {@inheritdoc}
    */
   protected static $modules = [
+    'dblog',
     'simple_oauth',
     'simple_oauth_21',
     'simple_oauth_client_registration',
@@ -127,6 +129,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $this->doPublicClientRequiresCodeChallenge();
     $this->doSelfRegisteredClientNotices();
     $this->doSelfRegisteredAuthorizationErrorRedirects();
+    $this->doRegistrantUpdateResetsConsentTrust();
     $this->doSecretFailureAtomicityAndLogging();
     $this->doScopesWithoutAuthorizationCodeField();
     $this->doStaticScopeResponsesMatchStoredScopes();
@@ -1027,6 +1030,87 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $location = (string) $this->getSession()->getResponseHeader('Location');
     $this->assertStringStartsWith($redirects[0] . '?', $location);
     $this->assertStringContainsString('error=access_denied', $location);
+  }
+
+  /**
+   * Tests that a registrant update removes the consent trust of an admin.
+   *
+   * A secret rotation and an administrator update keep that trust.
+   *
+   * Needs: the scope test:self and a user with "grant simple_oauth codes"
+   *   logged in (doSelfRegisteredAuthorizationErrorRedirects()).
+   * Leaves: that user logged in, and the settings as they were before.
+   */
+  protected function doRegistrantUpdateResetsConsentTrust(): void {
+    $database = $this->container->get('database');
+    $last_log_id = (int) $database->query('SELECT MAX([wid]) FROM {watchdog}')->fetchField();
+    $trusted_redirect = 'https://partner.example/callback';
+    $register = fn (array $metadata): array => Json::decode((string) $this->httpClient->post($this->buildUrl('/oauth/register'), [
+      RequestOptions::JSON => $metadata + ['redirect_uris' => [$trusted_redirect], 'scope' => 'test:self'],
+    ])->getBody());
+    $update = fn (array $client, array $metadata): ResponseInterface => $this->httpClient->put($this->buildUrl('/oauth/register/' . $client['client_id']), [
+      RequestOptions::HEADERS => ['Authorization' => 'Bearer ' . $client['registration_access_token']],
+      RequestOptions::JSON => $metadata,
+    ]);
+    $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+    $load = function (array $client) use ($storage): ConsumerInterface {
+      $storage->resetCache();
+      $consumers = $storage->loadByProperties(['client_id' => $client['client_id']]);
+      $consumer = reset($consumers);
+      $this->assertInstanceOf(ConsumerInterface::class, $consumer);
+      return $consumer;
+    };
+    $client = $register([]);
+    $public = $register(['token_endpoint_auth_method' => 'none']);
+    $authorize = fn (string $redirect): ResponseInterface => $this->httpClient->get($this->buildUrl('/oauth/authorize'), [
+      RequestOptions::COOKIES => $this->getSessionCookies(),
+      RequestOptions::QUERY => [
+        'response_type' => 'code',
+        'client_id' => $client['client_id'],
+        'redirect_uri' => $redirect,
+        'scope' => 'test:self',
+      ],
+      RequestOptions::ALLOW_REDIRECTS => FALSE,
+      RequestOptions::HTTP_ERRORS => FALSE,
+    ]);
+
+    $consumer = $load($client)->set('automatic_authorization', TRUE)->set('remember_approval', TRUE)->set('third_party', FALSE);
+    $consumer->get('grant_types')->appendItem(self::DEVICE_GRANT);
+    $consumer->save();
+    $this->container->get('user.data')->set('simple_oauth', $this->loggedInUser->id(), 'client:' . $client['client_id'], ['test:self']);
+    $load($public)->set('pkce', FALSE)->save();
+    // Unlike the default list, this list has the device grant and no refresh
+    // token grant.
+    $settings = $this->config('simple_oauth_client_registration.settings');
+    $allowed_grant_types = $settings->get('allowed_grant_types');
+    $settings->set('allowed_grant_types', ['authorization_code', self::DEVICE_GRANT])->save();
+
+    $this->httpClient->post($this->buildUrl('/oauth/register/' . $client['client_id']), [
+      RequestOptions::HEADERS => ['Authorization' => 'Bearer ' . $client['registration_access_token']],
+    ]);
+    $results = $this->container->get('simple_oauth_client_registration.service.registration')->manageClients([
+      ['client_id' => $client['client_id'], 'operation' => 'update', 'metadata' => ['client_name' => 'Reviewed app']],
+    ], $this->rootUser, $this->container->get('serializer'));
+    $this->assertSame([['status' => 'success']], $results);
+    $this->assertStringStartsWith($trusted_redirect . '?code=', $authorize($trusted_redirect)->getHeaderLine('Location'), 'A secret rotation and an administrator update keep the trust.');
+
+    $changed_redirect = 'https://registrant.example/changed';
+    $grant_types = Json::decode((string) $update($client, ['redirect_uris' => [$changed_redirect]])->getBody())['grant_types'];
+    $this->assertStringContainsString('value="Allow"', (string) $authorize($changed_redirect)->getBody(), 'The consent form shows again after the registrant changed the client.');
+    $this->assertSame(['authorization_code', self::DEVICE_GRANT], $grant_types);
+    $this->assertTrue((bool) $load($client)->get('third_party')->value);
+    $this->assertFalse((bool) $load($client)->get('remember_approval')->value);
+    $update($public, ['client_name' => 'Public app']);
+    $this->assertTrue((bool) $load($public)->get('pkce')->value);
+
+    $warnings = $database->query('SELECT [variables] FROM {watchdog} WHERE [wid] > :wid AND [type] = :type AND [severity] = :severity ORDER BY [wid]', [
+      ':wid' => $last_log_id,
+      ':type' => 'simple_oauth_client_registration',
+      ':severity' => RfcLogLevel::WARNING,
+    ])->fetchCol();
+    $logged_client_ids = array_map(static fn (string $variables): mixed => unserialize($variables, ['allowed_classes' => FALSE])['@client_id'] ?? NULL, $warnings);
+    $this->assertSame([$client['client_id'], $public['client_id']], $logged_client_ids);
+    $settings->set('allowed_grant_types', $allowed_grant_types)->save();
   }
 
   /**
