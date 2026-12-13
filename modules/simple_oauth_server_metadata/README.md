@@ -116,6 +116,8 @@ additional_claims_supported: [] # Custom claims beyond defaults
 additional_signing_algorithms: [] # JWT algorithms beyond RS256
 ```
 
+Each name in `additional_claims_supported` is advertised in discovery `claims_supported` and allowed in UserInfo and the ID token. The setting does not supply a value. A claim provider or a `hook_simple_oauth_oidc_claims_alter()` implementation must set it. JWT registered claim names (`iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti`) are not added to UserInfo or the ID token. A site no longer needs to override the `simple_oauth.openid.claims` container parameter to let these claims through. A cache rebuild is needed after upgrading so the module can route the claim filters through the setting.
+
 ### Production Configuration Example
 
 ```yaml

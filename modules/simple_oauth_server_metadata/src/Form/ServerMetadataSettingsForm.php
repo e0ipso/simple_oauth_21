@@ -207,7 +207,7 @@ final class ServerMetadataSettingsForm extends ConfigFormBase {
     $form['capabilities']['additional_claims_supported'] = [
       '#type' => 'textarea',
       '#title' => $this->t('Additional Claims Supported'),
-      '#description' => $this->t('🔒 <strong>OAuth 2.1 Recommended:</strong> Advertise custom claims available in access tokens to help clients understand available user data. This improves OAuth 2.1 server metadata completeness and client integration. (<a href="https://datatracker.ietf.org/doc/html/rfc8414#section-2" target="_blank">RFC 8414 Section 2</a>)'),
+      '#description' => $this->t('Claim names to advertise in OpenID Connect discovery and to allow in UserInfo and the ID token, one per line. This setting does not supply a value: a claim provider or a <code>hook_simple_oauth_oidc_claims_alter()</code> implementation must set it. JWT registered claim names (iss, sub, aud, exp, nbf, iat, jti) are not added to UserInfo or the ID token. (<a href="https://datatracker.ietf.org/doc/html/rfc8414#section-2" target="_blank">RFC 8414 Section 2</a>)'),
       '#default_value' => implode("\n", $config->get('additional_claims_supported') ?: []),
       '#rows' => 4,
     ];

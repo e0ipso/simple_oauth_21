@@ -266,6 +266,8 @@ Provides OpenID Connect discovery metadata for client configuration.
 }
 ```
 
+`claims_supported` also lists each name in the `additional_claims_supported` setting of `simple_oauth_server_metadata`. The same names are allowed in UserInfo and the ID token, but a claim provider or a `hook_simple_oauth_oidc_claims_alter()` implementation must supply each value.
+
 #### Example Request
 
 ```bash
@@ -305,6 +307,8 @@ curl -X GET https://example.com/oauth/userinfo \
   "picture": "https://example.com/avatar/248289761001.jpg"
 }
 ```
+
+The response also contains each claim listed in the `additional_claims_supported` setting when a claim provider or a `hook_simple_oauth_oidc_claims_alter()` implementation supplies its value. JWT registered claim names (`iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti`) from that setting are not added.
 
 ### GET /oauth/jwks
 
