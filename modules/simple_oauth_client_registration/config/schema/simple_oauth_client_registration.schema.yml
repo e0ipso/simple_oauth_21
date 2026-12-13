@@ -13,3 +13,8 @@ simple_oauth_client_registration.settings:
       label: 'Default grant types for DCR clients'
       sequence:
         type: string
+    allowed_grant_types:
+      type: sequence
+      label: 'Grant types that registration accepts (implicit and password are never accepted)'
+      sequence:
+        type: string
