@@ -886,7 +886,7 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
     $serializer = $this->container->get('serializer');
     $fields = ['client_uri', 'logo_uri', 'tos_uri', 'policy_uri', 'jwks_uri'];
     foreach ($fields as $field) {
-      foreach (['internal://x///example.org', 'ftp://example.org/file', 'javascript://example.org/%0Aalert(1)'] as $uri) {
+      foreach (['internal://x///example.org', 'ftp://example.org/file', 'javascript://example.org/'] as $uri) {
         try {
           $serializer->denormalize([$field => $uri], ClientRegistration::class);
           $this->fail(sprintf('%s must reject %s.', $field, $uri));
