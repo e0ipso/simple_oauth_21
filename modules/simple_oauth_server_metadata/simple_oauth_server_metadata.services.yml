@@ -70,6 +70,11 @@ services:
       - '@simple_oauth_server_metadata.grant_type_discovery'
       - '@simple_oauth_server_metadata.claims_auth_discovery'
       - '%simple_oauth_server_metadata.openid.claims%'
+  simple_oauth_server_metadata.openid_claims_allowlist:
+    class: Drupal\simple_oauth_server_metadata\Service\OpenIdClaimsAllowlist
+    arguments:
+      - '@config.factory'
+      - '%simple_oauth.openid.claims%'
   simple_oauth_server_metadata.route_subscriber:
     class: Drupal\simple_oauth_server_metadata\Routing\RouteSubscriber
     arguments: ['@cache_tags.invalidator']

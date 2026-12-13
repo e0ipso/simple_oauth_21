@@ -115,6 +115,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
     $this->doOptionalGrantIdentifiers();
     $this->doPkcePolicyCapabilities();
     $this->doDiscoveryClaimsParameterIsolation();
+    $this->doOpenIdClaimsAllowlistMergesConfiguredClaims();
     $this->doConfigOverrideCacheability();
     $this->doTextareaListSubmission();
     $this->doTextareaZeroClaimSubmission();
@@ -444,6 +445,38 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
       'family_name', 'preferred_username', 'email', 'email_verified',
       'nonce', 'acr', 'amr', 'azp',
     ], $metadata['claims_supported']);
+  }
+
+  /**
+   * Tests the claims that UserInfo and the ID token can return.
+   *
+   * Needs: the module installed and no additional claims.
+   * Leaves: no additional claims and no settings.php override.
+   */
+  protected function doOpenIdClaimsAllowlistMergesConfiguredClaims(): void {
+    $name = 'simple_oauth_server_metadata.settings';
+    $upstream = $this->container->getParameter('simple_oauth.openid.claims');
+    $allowlist = $this->container->get('simple_oauth_server_metadata.openid_claims_allowlist');
+    $config = $this->config($name);
+
+    // Sparse keys, the name '0', a duplicate and JWT registered claim names.
+    $config->set('additional_claims_supported', [
+      2 => '0',
+      5 => 'custom_claim',
+      6 => 'custom_claim',
+      7 => 'iss',
+      8 => 'jti',
+    ])->save();
+    $this->assertSame(array_values(array_unique(array_merge($upstream, ['0', 'custom_claim']))), $allowlist->getClaims());
+
+    $factory = $this->container->get('config.factory');
+    $GLOBALS['config'][$name]['additional_claims_supported'] = ['override_claim'];
+    $factory->reset($name);
+    $this->assertContains('override_claim', $allowlist->getClaims());
+    unset($GLOBALS['config'][$name]);
+    $factory->reset($name);
+
+    $config->set('additional_claims_supported', [])->save();
   }
 
   /**

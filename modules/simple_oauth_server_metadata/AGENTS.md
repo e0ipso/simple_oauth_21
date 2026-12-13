@@ -755,12 +755,12 @@ Combines OAuth server metadata with OpenID Connect specific fields:
 
 ### Claims Configuration
 
-OpenID Connect claims are configured as a service parameter:
+Discovery `claims_supported` comes from the module's own `simple_oauth_server_metadata.openid.claims` parameter plus the `additional_claims_supported` setting. The module does not change the upstream `simple_oauth.openid.claims` parameter.
 
 ```yaml
 # simple_oauth_server_metadata.services.yml
 parameters:
-  simple_oauth.openid.claims:
+  simple_oauth_server_metadata.openid.claims:
     - 'sub'
     - 'iss'
     - 'aud'
@@ -773,18 +773,21 @@ parameters:
     - 'azp'
 ```
 
-To extend claims:
+To add a custom claim, list it in the setting:
 
 ```yaml
-# your_module.services.yml
-parameters:
-  simple_oauth.openid.claims:
-    - 'sub'
-    - 'iss'
-    # ... standard claims ...
-    - 'custom_claim'
-    - 'another_claim'
+# simple_oauth_server_metadata.settings
+additional_claims_supported:
+  - 'custom_claim'
 ```
+
+The setting also allows each claim in UserInfo and the ID token:
+
+- The service `simple_oauth_server_metadata.openid_claims_allowlist` (`OpenIdClaimsAllowlist`) returns the upstream `simple_oauth.openid.claims` list plus each configured name that is not a JWT registered claim name (`iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti`). It reads the setting through the config API on each call, so config overrides apply and a settings change needs no cache rebuild.
+- `SimpleOauthServerMetadataServiceProvider::alter()` routes the upstream `simple_oauth.openid_connect.user_claims_normalizer` and the `openid` claim set (`OpenIDConnectServer\Entities\ClaimSetEntity`) through that service. It does not change any container parameter.
+- The setting does not supply a value. A claim provider or a `hook_simple_oauth_oidc_claims_alter()` implementation must set it.
+
+A site does not need to override `simple_oauth.openid.claims` to let a custom claim through.
 
 ---
 

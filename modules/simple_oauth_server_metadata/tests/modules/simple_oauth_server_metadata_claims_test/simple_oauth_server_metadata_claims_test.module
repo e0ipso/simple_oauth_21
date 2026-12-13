@@ -1,0 +1,20 @@
+<?php
+
+/**
+ * @file
+ * Supplies values for configured OpenID Connect claims in tests.
+ */
+
+declare(strict_types=1);
+
+/**
+ * Implements hook_simple_oauth_oidc_claims_alter().
+ *
+ * Sets a custom claim, the claim '0' and the registered claim 'iss', so that
+ * tests can show which configured claims reach UserInfo and the ID token.
+ */
+function simple_oauth_server_metadata_claims_test_simple_oauth_oidc_claims_alter(array &$claims, array $context): void {
+  $claims['custom_claim'] = 'custom value';
+  $claims['0'] = 'zero value';
+  $claims['iss'] = 'https://hook.example.com';
+}
