@@ -431,6 +431,15 @@ Supported grant types:
 
 The grant types of other installed grant plugins are also accepted. The `implicit` and `password` grant types are always rejected, even when a grant plugin provides them. They are also left out of the default grant types that a client gets when it omits `grant_types`. Only the `code` response type is accepted. A rejected grant type or response type returns 400 `invalid_client_metadata`.
 
+### Self-Registered Clients
+
+Each visitor can register a client, and the site administrators do not review a client that the registration endpoint creates. The consumer field `registration_type` stores how a client was registered: `manual` for a client that the site creates, and `dynamic` for a client that registered itself. Only code sets this field. An empty or unknown value counts as self-registered. The installation of the module and the update hook for existing sites give each existing consumer the `manual` type. The update hook gives the `dynamic` type to each consumer that has a registration access token or the description that registration gives. Until the update hook runs, each consumer counts as self-registered.
+
+For a self-registered client:
+
+- The consent form tells the user that the application registered itself and that its name is not verified. It also shows the scheme, the host and the port of the redirect URI.
+- The device review step tells the user that the application registered itself and that its name is not verified.
+
 ## Integration Examples
 
 ### PHP Client Registration

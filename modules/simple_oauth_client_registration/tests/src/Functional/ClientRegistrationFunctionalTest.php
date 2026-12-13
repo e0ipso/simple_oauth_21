@@ -41,12 +41,28 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   use SimpleOauthTestTrait;
 
   /**
+   * The notice that a self-registered client shows to the user.
+   */
+  private const SELF_REGISTERED_NOTICE = 'This application registered itself on this site. The site administrators did not review it, and its name is not verified.';
+
+  /**
+   * The label of the redirect target on the consent page.
+   */
+  private const REDIRECT_LABEL = 'After your decision, this site sends you to';
+
+  /**
+   * The device authorization grant type.
+   */
+  private const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
+
+  /**
    * {@inheritdoc}
    */
   protected static $modules = [
     'simple_oauth',
     'simple_oauth_21',
     'simple_oauth_client_registration',
+    'simple_oauth_device_flow',
     'simple_oauth_registration_test',
     'simple_oauth_server_metadata',
   ];
@@ -1380,6 +1396,132 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
       $this->assertStringNotContainsString($credential, $serialized);
     }
     $this->assertStringContainsString($registered['client_id'], $serialized);
+  }
+
+  /**
+   * Tests the notices that identify self-registered clients to the user.
+   */
+  public function testSelfRegisteredClientNotices(): void {
+    $redirect = 'https://client.example:8443/callback';
+    $registration = $this->registerSelfRegisteredClient('Self-registered app', $redirect);
+    $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+    $consumers = $storage->loadByProperties(['client_id' => $registration['client_id']]);
+    $self_registered = reset($consumers);
+    $this->assertInstanceOf(ConsumerInterface::class, $self_registered);
+    $self_registered->get('grant_types')->appendItem(self::DEVICE_GRANT);
+    $self_registered->save();
+    $admin_client = $storage->create([
+      'label' => 'Site app',
+      'client_id' => 'site_app',
+      'secret' => 'secret',
+      'confidential' => TRUE,
+      'redirect' => [$redirect],
+      'grant_types' => ['authorization_code', self::DEVICE_GRANT],
+    ]);
+    $admin_client->save();
+    $this->drupalLogin($this->drupalCreateUser(['grant simple_oauth codes', 'access content']));
+
+    $clients = [
+      [$registration['client_id'], $registration['client_secret'], 'Self-registered app', TRUE],
+      ['site_app', 'secret', 'Site app', FALSE],
+    ];
+    foreach ($clients as [$client_id, $client_secret, $label, $is_self_registered]) {
+      $this->helperConsentPageNotice($client_id, $redirect, $is_self_registered);
+      $this->helperDeviceReviewNotice($client_id, $client_secret, $label, $is_self_registered);
+    }
+  }
+
+  /**
+   * Helper: Tests the notice and the redirect target on the consent page.
+   *
+   * Needs a logged-in user with the "grant simple_oauth codes" permission
+   * and the "test:self" scope.
+   *
+   * @param string $client_id
+   *   The client ID.
+   * @param string $redirect
+   *   The registered redirect URI, with the host client.example:8443.
+   * @param bool $self_registered
+   *   TRUE when the client registered itself.
+   */
+  protected function helperConsentPageNotice(string $client_id, string $redirect, bool $self_registered): void {
+    $this->drupalGet('oauth/authorize', [
+      'query' => [
+        'response_type' => 'code',
+        'client_id' => $client_id,
+        'redirect_uri' => $redirect,
+        'scope' => 'test:self',
+      ],
+    ]);
+    $this->assertSession()->buttonExists('Allow');
+    foreach ([self::SELF_REGISTERED_NOTICE, self::REDIRECT_LABEL, 'https://client.example:8443'] as $text) {
+      if ($self_registered) {
+        $this->assertSession()->pageTextContains($text);
+      }
+      else {
+        $this->assertSession()->pageTextNotContains($text);
+      }
+    }
+  }
+
+  /**
+   * Helper: Tests the notice on the device review step.
+   *
+   * Needs a logged-in user. Leaves a pending device authorization.
+   *
+   * @param string $client_id
+   *   The client ID of a client with the device grant.
+   * @param string $client_secret
+   *   The client secret.
+   * @param string $label
+   *   The client label.
+   * @param bool $self_registered
+   *   TRUE when the client registered itself.
+   */
+  protected function helperDeviceReviewNotice(string $client_id, string $client_secret, string $label, bool $self_registered): void {
+    $response = $this->httpClient->post($this->buildUrl('/oauth/device_authorization'), [
+      RequestOptions::FORM_PARAMS => [
+        'client_id' => $client_id,
+        'client_secret' => $client_secret,
+      ],
+    ]);
+    $this->assertSame(200, $response->getStatusCode());
+    $user_code = Json::decode((string) $response->getBody())['user_code'];
+
+    $this->drupalGet('/oauth/device');
+    $this->submitForm(['user_code' => $user_code], 'Review request');
+    $this->assertSession()->pageTextContains($label);
+    if ($self_registered) {
+      $this->assertSession()->pageTextContains(self::SELF_REGISTERED_NOTICE);
+    }
+    else {
+      $this->assertSession()->pageTextNotContains(self::SELF_REGISTERED_NOTICE);
+    }
+  }
+
+  /**
+   * Registers a client as an anonymous visitor.
+   *
+   * @param string $name
+   *   The client name.
+   * @param string $redirect
+   *   The redirect URI.
+   *
+   * @return array
+   *   The decoded registration response.
+   */
+  private function registerSelfRegisteredClient(string $name, string $redirect): array {
+    $this->setUpKeys();
+    $this->createRegistrationScope('test:self', ['authorization_code']);
+    $response = $this->httpClient->post('/oauth/register', [
+      RequestOptions::JSON => [
+        'client_name' => $name,
+        'redirect_uris' => [$redirect],
+        'scope' => 'test:self',
+      ],
+    ]);
+    $this->assertSame(201, $response->getStatusCode());
+    return Json::decode((string) $response->getBody());
   }
 
 }

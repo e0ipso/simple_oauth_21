@@ -7,6 +7,11 @@
 
 declare(strict_types=1);
 
+use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
+use Drupal\Core\Utility\UpdateException;
+use Drupal\simple_oauth_client_registration\RegistrationType;
+use Drupal\simple_oauth_client_registration\Service\ClientRegistrationService;
+
 /**
  * Implements hook_schema().
  */
@@ -110,4 +115,55 @@ function simple_oauth_client_registration_update_10002(): void {
   if (!$config->isNew() && $config->get('registration_access') === NULL) {
     $config->set('registration_access', 'open')->save();
   }
+}
+
+/**
+ * Adds the registration type to consumers.
+ *
+ * Each existing consumer gets the manual type. A consumer gets the dynamic
+ * type when it has a registration access token, or when it has the
+ * description that registration gives.
+ */
+function simple_oauth_client_registration_update_10003(): void {
+  $field_name = RegistrationType::FIELD;
+  $entity_type_manager = \Drupal::entityTypeManager();
+  $update_manager = \Drupal::entityDefinitionUpdateManager();
+  if ($update_manager->getFieldStorageDefinition($field_name, 'consumer') === NULL) {
+    $definitions = simple_oauth_client_registration_entity_base_field_info($entity_type_manager->getDefinition('consumer'));
+    $update_manager->installFieldStorageDefinition($field_name, 'consumer', 'simple_oauth_client_registration', $definitions[$field_name]);
+  }
+
+  $storage = $entity_type_manager->getStorage('consumer');
+  if (!$storage instanceof SqlEntityStorageInterface) {
+    throw new UpdateException('The consumer storage does not use SQL tables. Set the registration type of the self-registered consumers manually.');
+  }
+  $ids = $storage->getQuery()
+    ->accessCheck(FALSE)
+    ->condition('description', ClientRegistrationService::DESCRIPTION)
+    ->execute();
+  $client_ids = \Drupal::database()->select('simple_oauth_client_registration_tokens', 't')
+    ->fields('t', ['client_id'])
+    ->execute()
+    ->fetchCol();
+  foreach (array_chunk($client_ids, 500) as $chunk) {
+    $ids += $storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('client_id', $chunk, 'IN')
+      ->execute();
+  }
+  if ($ids === []) {
+    return;
+  }
+
+  // A direct write keeps the access tokens. An entity save deletes them.
+  $mapping = $storage->getTableMapping();
+  $storage_definition = $update_manager->getFieldStorageDefinition($field_name, 'consumer');
+  $id_key = $entity_type_manager->getDefinition('consumer')->getKey('id');
+  foreach (array_chunk(array_values($ids), 500) as $chunk) {
+    \Drupal::database()->update($mapping->getFieldTableName($field_name))
+      ->fields([$mapping->getFieldColumnName($storage_definition, 'value') => RegistrationType::Dynamic->value])
+      ->condition($id_key, $chunk, 'IN')
+      ->execute();
+  }
+  $storage->resetCache();
 }

@@ -12,6 +12,7 @@ use Drupal\Core\File\FileUrlGeneratorInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\simple_oauth\Oauth2ScopeProviderInterface;
 use Drupal\simple_oauth_client_registration\Dto\ClientRegistration;
+use Drupal\simple_oauth_client_registration\RegistrationType;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -24,6 +25,11 @@ use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
  * Implements RFC 7591 Dynamic Client Registration Protocol logic.
  */
 final class ClientRegistrationService implements ClientRegistrationOperationsInterface, ClientRegistrationAdministrationInterface {
+
+  /**
+   * The description that registration gives to each consumer.
+   */
+  public const DESCRIPTION = 'Client registered via RFC 7591 Dynamic Client Registration';
 
   /**
    * Consumer scope fields keyed by the grant types that use them.
@@ -96,13 +102,14 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
     $values = [
       'client_id' => $client_id,
       'label' => $clientData->clientName ?? 'Dynamically Registered Client',
-      'description' => 'Client registered via RFC 7591 Dynamic Client Registration',
+      'description' => self::DESCRIPTION,
       'grant_types' => $grant_types,
       'redirect' => $clientData->redirectUris,
       'confidential' => $is_confidential,
       'roles' => ['authenticated'],
       'is_default' => FALSE,
       'third_party' => TRUE,
+      RegistrationType::FIELD => RegistrationType::Dynamic->value,
       // Set token expiration defaults from ConsumerEntityTest.php patterns.
       'access_token_expiration' => 300,
       'refresh_token_expiration' => 1209600,
