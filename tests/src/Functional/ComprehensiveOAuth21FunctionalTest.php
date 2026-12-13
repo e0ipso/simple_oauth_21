@@ -6,10 +6,15 @@ namespace Drupal\Tests\simple_oauth_21\Functional;
 
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Cache\Cache;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\Tests\BrowserTestBase;
+use Drupal\Tests\simple_oauth\Functional\SimpleOauthTestTrait;
+use Drupal\simple_oauth\Entity\Oauth2Scope;
+use Drupal\simple_oauth\Oauth2ScopeInterface;
 use Drupal\simple_oauth_21\Trait\DebugLoggingTrait;
 use GuzzleHttp\RequestOptions;
 use PHPUnit\Framework\Attributes\Group;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * Tests the OAuth 2.1 dashboard and flows across the enabled submodules.
@@ -27,6 +32,13 @@ use PHPUnit\Framework\Attributes\Group;
 final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
 
   use DebugLoggingTrait;
+  use SimpleOauthTestTrait;
+
+  /**
+   * The device code grant type.
+   */
+  private const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
+
 
   /**
    * {@inheritdoc}
@@ -39,10 +51,18 @@ final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
     'simple_oauth',
     'simple_oauth_21',
     'simple_oauth_client_registration',
+    'simple_oauth_device_flow',
     'simple_oauth_server_metadata',
     'simple_oauth_pkce',
     'simple_oauth_native_apps',
   ];
+
+  /**
+   * {@inheritdoc}
+   *
+   * The device flow module has no schema for its grant type in a scope.
+   */
+  protected static $configSchemaCheckerExclusions = ['simple_oauth.oauth2_scope.device_content'];
 
   /**
    * {@inheritdoc}
@@ -100,6 +120,7 @@ final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
     $this->doDashboardRfcStatus();
     $this->doRfc8414IssuerFormat();
     $this->doClientRegistrationWorkflow();
+    $this->doSelfRegisteredDeviceClient();
     $this->doConfigurationPropagation();
   }
 
@@ -217,6 +238,72 @@ final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
     foreach ($metadata_fields as $field) {
       $this->assertEquals($client_metadata[$field], $client_data[$field] ?? NULL, "Client metadata field should match input: $field");
     }
+  }
+
+  /**
+   * Tests the device flow of a self-registered client with all sub-modules.
+   *
+   * Needs: the registration endpoint.
+   * Leaves: the device grant in allowed_grant_types, the scope
+   *   device:content, and an anonymous browser session.
+   */
+  protected function doSelfRegisteredDeviceClient(): void {
+    $this->setUpKeys();
+    Oauth2Scope::create([
+      'name' => 'device:content',
+      'description' => 'Device content',
+      'grant_types' => [self::DEVICE_GRANT => ['status' => TRUE]],
+      'umbrella' => FALSE,
+      'granularity_id' => Oauth2ScopeInterface::GRANULARITY_PERMISSION,
+      'granularity_configuration' => ['permission' => 'access content'],
+    ])->save();
+    $settings = $this->config('simple_oauth_client_registration.settings');
+    $settings->set('allowed_grant_types', [...$settings->get('allowed_grant_types'), self::DEVICE_GRANT])->save();
+    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
+      RequestOptions::JSON => [
+        'client_name' => 'Device client',
+        'grant_types' => [self::DEVICE_GRANT],
+        'token_endpoint_auth_method' => 'none',
+      ],
+    ]);
+    $this->assertSame(201, $response->getStatusCode());
+    $client_id = Json::decode((string) $response->getBody())['client_id'];
+
+    $authorize = fn (array $scope): ResponseInterface => $this->httpClient->post($this->buildUrl('/oauth/device_authorization'), [
+      RequestOptions::FORM_PARAMS => ['client_id' => $client_id] + $scope,
+      RequestOptions::HTTP_ERRORS => FALSE,
+    ]);
+    // Runs the device flow for a user and returns the token response.
+    $device_token = function (AccountInterface $user) use ($client_id, $authorize): array {
+      $response = $authorize(['scope' => 'device:content']);
+      $this->assertSame(200, $response->getStatusCode());
+      $device = Json::decode((string) $response->getBody());
+      $this->drupalLogin($user);
+      $this->drupalGet('/oauth/device');
+      if ($this->getSession()->getPage()->hasButton('Review request')) {
+        $this->submitForm(['user_code' => $device['user_code']], 'Review request');
+        $this->submitForm([], 'Authorize Device');
+      }
+      // A logout revokes the tokens of the user.
+      $this->getSession()->reset();
+      $this->loggedInUser = FALSE;
+      $response = $this->httpClient->post($this->buildUrl('/oauth/token'), [
+        RequestOptions::FORM_PARAMS => [
+          'grant_type' => self::DEVICE_GRANT,
+          'client_id' => $client_id,
+          'device_code' => $device['device_code'],
+        ],
+        RequestOptions::HTTP_ERRORS => FALSE,
+      ]);
+      return Json::decode((string) $response->getBody());
+    };
+
+    $this->assertArrayHasKey('access_token', $device_token($this->drupalCreateUser(['grant simple_oauth codes'])));
+    // A user without the permission cannot approve, so the code stays pending.
+    $this->assertSame('authorization_pending', $device_token($this->drupalCreateUser())['error'] ?? NULL);
+    $response = $authorize([]);
+    $this->assertSame(400, $response->getStatusCode());
+    $this->assertSame('invalid_scope', Json::decode((string) $response->getBody())['error']);
   }
 
   /**
