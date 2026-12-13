@@ -40,6 +40,10 @@ RFC 8252 establishes OAuth 2.0 security requirements specifically for native app
 - **Exact Matching**: Disables partial URI matching for enhanced security
 - **Validation Framework**: Comprehensive URI validation with security constraints
 
+### Consent for Public Clients
+
+A public client has no secret, so the server cannot know which program sends an authorization request. When this module is installed, the "Remember approval" consumer option applies only to confidential clients. A public client gets the consent form for each authorization request (RFC 6749 section 10.2, RFC 8252 section 8.6). The "Automatic authorization" option does not change.
+
 ### Administrative Interface
 
 - **Professional Configuration**: Dedicated settings page with security guidance
