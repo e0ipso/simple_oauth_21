@@ -671,8 +671,9 @@ Redirects are validated as a complete list before any consumer is saved. Public
 web hosts require HTTPS, including when `application_type` is `native`. Explicit
 `application_type: "web"` permits only HTTPS redirects. Native clients may use
 custom schemes such as `com.example.app://callback` or HTTP loopback redirects
-with the literal hosts `127.0.0.1` and `[::1]`. Fragments, including a trailing
-`#`, are forbidden; percent-encoded `%23` in a path or query remains valid.
+with `127.0.0.1`, `[::1]`, or `localhost`. For `localhost`, use the exact registered
+URI, including the port. Redirects cannot contain fragments or a trailing `#`.
+A percent-encoded `%23` in a path or query remains valid.
 
 When `application_type` is omitted, native URI patterns remain accepted. The
 registration service does not store this metadata field; resend it on updates
@@ -1491,7 +1492,7 @@ A: Verify:
 **Q: Redirect URI validation failing**
 A: Ensure:
 
-- Web redirects use HTTPS; native HTTP exceptions use literal loopback IP addresses
+- Web redirects require HTTPS. Native HTTP redirects require `127.0.0.1`, `[::1]`, or `localhost`.
 - URIs exactly match registered patterns
 - No URL fragments (#) in redirect URIs
 - Custom schemes are properly formatted

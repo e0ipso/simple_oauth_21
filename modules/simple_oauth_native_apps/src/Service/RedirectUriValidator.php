@@ -47,7 +47,7 @@ class RedirectUriValidator {
    * Applies consumer policy in addition to the parent grant's URI matching.
    *
    * HTTPS web redirects remain governed by the parent module. Private schemes
-   * and literal loopback redirects use the effective consumer policy. This does
+   * and loopback redirects use the effective consumer policy. This does
    * not compare registered URIs or change League's loopback port matching.
    *
    * @param string $uri
@@ -92,8 +92,8 @@ class RedirectUriValidator {
   /**
    * Applies shared syntax and scheme rules with resolved permissions.
    *
-   * HTTPS redirects use standard web syntax. HTTP redirects must use literal
-   * loopback addresses; the dedicated loopback API remains HTTP-only.
+   * HTTPS redirects use standard web syntax. HTTP redirects must use
+   * loopback addresses. The dedicated loopback API accepts only HTTP.
    *
    * @param string $uri
    *   The proposed redirect URI.
@@ -285,17 +285,11 @@ class RedirectUriValidator {
 
     $host = $parsed['host'];
 
-    // Validate IPv4 loopback.
-    if ($this->isIpv4Loopback($host)) {
+    if ($this->isLoopbackHost($host)) {
       return $this->validateLoopbackPort($parsed) && $this->validateLoopbackSecurity($uri);
     }
 
-    // Validate IPv6 loopback.
-    if ($this->isIpv6Loopback($host)) {
-      return $this->validateLoopbackPort($parsed) && $this->validateLoopbackSecurity($uri);
-    }
-
-    $this->logger->warning('Invalid loopback host: @host in URI @uri. Only 127.0.0.1 and [::1] are allowed', [
+    $this->logger->warning('Invalid loopback host: @host in URI @uri. Only 127.0.0.1, localhost, and [::1] are allowed', [
       '@host' => $host,
       '@uri' => $uri,
     ]);
@@ -426,40 +420,16 @@ class RedirectUriValidator {
   }
 
   /**
-   * Validates IPv4 loopback interface addresses.
+   * Checks whether a URI uses an allowed loopback host.
    *
    * @param string $host
-   *   The host to validate.
+   *   The host from parse_url(), including brackets for IPv6.
    *
    * @return bool
-   *   TRUE if valid IPv4 loopback address.
+   *   TRUE if the host matches a supported loopback address.
    */
-  private function isIpv4Loopback(string $host): bool {
-    // Only 127.0.0.1 is allowed for RFC 8252 compliance.
-    // Note: We don't allow entire 127.0.0.0/8 range or 'localhost'.
-    return $host === '127.0.0.1';
-  }
-
-  /**
-   * Validates IPv6 loopback interface addresses.
-   *
-   * @param string $host
-   *   The host to validate.
-   *
-   * @return bool
-   *   TRUE if valid IPv6 loopback address.
-   */
-  private function isIpv6Loopback(string $host): bool {
-    // Remove brackets if present.
-    $host = trim($host, '[]');
-
-    // IPv6 loopback variations.
-    $ipv6_loopbacks = [
-      '::1',
-      '0:0:0:0:0:0:0:1',
-    ];
-
-    return in_array(strtolower($host), $ipv6_loopbacks);
+  private function isLoopbackHost(string $host): bool {
+    return in_array(strtolower($host), ['127.0.0.1', '[::1]', '[0:0:0:0:0:0:0:1]', 'localhost'], TRUE);
   }
 
   /**
@@ -517,8 +487,7 @@ class RedirectUriValidator {
       return FALSE;
     }
 
-    // Validate hostname security.
-    return $this->validateHostnameSecurity($parsed['host']);
+    return TRUE;
   }
 
   /**
@@ -572,46 +541,6 @@ class RedirectUriValidator {
   }
 
   /**
-   * Validates hostname security for loopback interfaces.
-   *
-   * @param string $host
-   *   The host to validate.
-   *
-   * @return bool
-   *   TRUE if host passes security validation.
-   */
-  private function validateHostnameSecurity(string $host): bool {
-    // Check if it looks like a hostname (contains letters).
-    if (preg_match('/[a-zA-Z]/', $host)) {
-      // Special case: IPv6 addresses might contain letters.
-      $host_clean = trim($host, '[]');
-      if (!$this->isValidIpv6($host_clean)) {
-        $this->logger->error('Hostname used instead of IP address in loopback URI: @host', ['@host' => $host]);
-        return FALSE;
-      }
-    }
-
-    return TRUE;
-  }
-
-  /**
-   * Validates IPv6 address format.
-   *
-   * @param string $host
-   *   The host to validate as IPv6.
-   *
-   * @return bool
-   *   TRUE if valid IPv6 address.
-   */
-  private function isValidIpv6(string $host): bool {
-    // Remove brackets.
-    $host = trim($host, '[]');
-
-    // Use PHP's built-in validation.
-    return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== FALSE;
-  }
-
-  /**
    * Gets detailed error message for loopback validation failures.
    *
    * @param string $uri
@@ -635,10 +564,9 @@ class RedirectUriValidator {
       return 'Missing host in loopback URI';
     }
 
-    $host = trim($parsed['host'], '[]');
-
-    if ($host !== '127.0.0.1' && $host !== '::1') {
-      return "Invalid loopback address '{$host}'. Only 127.0.0.1 and [::1] are allowed";
+    $host = $parsed['host'];
+    if (!$this->isLoopbackHost($host)) {
+      return "Invalid loopback address '{$host}'. Only 127.0.0.1, localhost, and [::1] are allowed";
     }
 
     if (isset($parsed['port'])) {
