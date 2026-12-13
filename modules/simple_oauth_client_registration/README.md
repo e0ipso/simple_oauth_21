@@ -78,7 +78,13 @@ dependency versions supported by the chosen Drupal release.
 
 ### Access control
 
-`POST /oauth/register` is public and does not require authentication. The module does not provide a registration-access permission or a setting to require authentication for client creation.
+Use **Who can register clients** to control `POST /oauth/register`. The setting is stored in `simple_oauth_client_registration.settings.registration_access`.
+
+- `open` is the default. Anyone can register a client without authentication.
+- `permission` requires an OAuth bearer token whose scopes grant the `register oauth clients` permission. A browser session alone does not grant access. Callers without a token get `401` with a `Bearer` challenge. Callers with a valid token that lacks the permission get `403`.
+- `disabled` prevents new registrations. The endpoint returns `403`.
+
+The controller returns an `access_denied` JSON error for these refusals. Simple OAuth handles invalid or expired tokens before the controller runs. Only open registration advertises `registration_endpoint` in the server metadata and OpenID configuration, even if an administrator sets an explicit URL.
 
 Client management at `/oauth/register/{client_id}` requires `Authorization: Bearer {registration_access_token}` using the token returned when that client was registered. Client credentials and OAuth access tokens do not replace this token, and a registration token cannot manage another client.
 

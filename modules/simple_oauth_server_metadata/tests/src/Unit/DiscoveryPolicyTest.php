@@ -76,6 +76,7 @@ final class DiscoveryPolicyTest extends UnitTestCase {
       $factory = $this->getConfigFactoryStub([
         'simple_oauth.settings' => ['disable_openid_connect' => $disabled],
         'simple_oauth_server_metadata.settings' => [],
+        'simple_oauth_client_registration.settings' => [],
       ]);
       $endpoints = $this->createMock(EndpointDiscoveryService::class);
       $endpoints->method('getIssuer')->willReturn('https://issuer.example/');
@@ -91,7 +92,12 @@ final class DiscoveryPolicyTest extends UnitTestCase {
       }
       $scopes = $this->createMock(ScopeDiscoveryService::class);
       $scopes->method('getScopesSupported')->willReturn([]);
-      foreach ([$scopes, $factory->get('simple_oauth.settings'), $factory->get('simple_oauth_server_metadata.settings')] as $dependency) {
+      foreach ([
+        $scopes,
+        $factory->get('simple_oauth.settings'),
+        $factory->get('simple_oauth_server_metadata.settings'),
+        $factory->get('simple_oauth_client_registration.settings'),
+      ] as $dependency) {
         $dependency->method('getCacheContexts')->willReturn([]);
         $dependency->method('getCacheTags')->willReturn([]);
         $dependency->method('getCacheMaxAge')->willReturn(-1);
@@ -175,6 +181,7 @@ final class DiscoveryPolicyTest extends UnitTestCase {
         'resource_documentation' => '/docs',
       ],
       'simple_oauth.settings' => [],
+      'simple_oauth_client_registration.settings' => [],
     ]);
     $endpoints = $this->createMock(EndpointDiscoveryService::class);
     $endpoints->method('getIssuer')->willReturn('https://issuer.example/');
@@ -193,7 +200,12 @@ final class DiscoveryPolicyTest extends UnitTestCase {
     $grants->method('getGrantTypesSupported')->willReturn(['authorization_code']);
     $scopes = $this->createMock(ScopeDiscoveryService::class);
     $scopes->method('getScopesSupported')->willReturn([]);
-    foreach ([$scopes, $factory->get('simple_oauth.settings'), $factory->get('simple_oauth_server_metadata.settings')] as $dependency) {
+    foreach ([
+      $scopes,
+      $factory->get('simple_oauth.settings'),
+      $factory->get('simple_oauth_server_metadata.settings'),
+      $factory->get('simple_oauth_client_registration.settings'),
+    ] as $dependency) {
       $dependency->method('getCacheContexts')->willReturn([]);
       $dependency->method('getCacheTags')->willReturn([]);
       $dependency->method('getCacheMaxAge')->willReturn(-1);

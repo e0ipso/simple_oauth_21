@@ -42,6 +42,7 @@ class ServerMetadataService implements CacheableDependencyInterface {
     $this->cacheTags = [
       'config:simple_oauth.settings',
       'config:simple_oauth_server_metadata.settings',
+      'config:simple_oauth_client_registration.settings',
       'user_role_list',
       'oauth2_grant_plugins',
       'route_match',
@@ -135,6 +136,7 @@ class ServerMetadataService implements CacheableDependencyInterface {
     }
 
     $this->generationCacheability = CacheableMetadata::createFromObject($config)
+      ->addCacheableDependency($this->configFactory->get('simple_oauth_client_registration.settings'))
       ->addCacheableDependency($this->scopeDiscovery)
       ->addCacheableDependency($this->claimsAuthDiscovery);
 
@@ -183,6 +185,12 @@ class ServerMetadataService implements CacheableDependencyInterface {
       }
       else {
         $value = $config->get($field);
+      }
+
+      // Never advertise registration that is restricted or disabled, even
+      // when an endpoint URL is configured.
+      if ($field === 'registration_endpoint' && !$this->endpointDiscovery->isRegistrationOpen()) {
+        continue;
       }
 
       // Auto-derive registration endpoint if not configured and route exists.

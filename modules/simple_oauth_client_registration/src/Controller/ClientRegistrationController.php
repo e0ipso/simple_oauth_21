@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\simple_oauth_client_registration\Controller;
 
 use Drupal\Core\Controller\ControllerBase;
+use Drupal\Core\Session\AccountProxyInterface;
+use Drupal\simple_oauth\Authentication\TokenAuthUserInterface;
 use Drupal\simple_oauth_client_registration\Dto\ClientRegistration;
 use Drupal\simple_oauth_client_registration\Service\ClientRegistrationOperationsInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -43,6 +45,45 @@ final class ClientRegistrationController extends ControllerBase {
   }
 
   /**
+   * Checks whether the caller can register a client.
+   *
+   * @return \Drupal\Core\Cache\CacheableJsonResponse|null
+   *   The error response, or NULL if registration can proceed.
+   */
+  private function registrationAccessError(): ?CacheableJsonResponse {
+    // Existing sites keep open registration until the update runs.
+    $mode = $this->config('simple_oauth_client_registration.settings')->get('registration_access') ?? 'open';
+    if ($mode === 'open') {
+      return NULL;
+    }
+
+    // A browser session cannot grant access, even for a privileged user.
+    $account = $this->currentUser();
+    if ($account instanceof AccountProxyInterface) {
+      $account = $account->getAccount();
+    }
+    $restricted = $mode === 'permission';
+    $has_token = $account instanceof TokenAuthUserInterface;
+    if ($restricted && $has_token && $account->hasPermission('register oauth clients')) {
+      return NULL;
+    }
+
+    $challenge = $restricted && !$has_token;
+    $response = new CacheableJsonResponse([
+      'error' => 'access_denied',
+      'error_description' => $restricted
+        ? 'Client registration requires a token with the "register oauth clients" permission.'
+        : 'Dynamic client registration is disabled.',
+    ], $challenge ? 401 : 403);
+    if ($challenge) {
+      $response->headers->set('WWW-Authenticate', 'Bearer');
+    }
+    $response->headers->set('Access-Control-Allow-Origin', '*');
+    $response->headers->set('Access-Control-Allow-Methods', Request::METHOD_POST);
+    return $response;
+  }
+
+  /**
    * Handles dynamic client registration.
    *
    * @param \Symfony\Component\HttpFoundation\Request $request
@@ -52,6 +93,10 @@ final class ClientRegistrationController extends ControllerBase {
    *   The JSON response containing RFC 7591 client registration response.
    */
   public function register(Request $request): CacheableJsonResponse {
+    $error = $this->registrationAccessError();
+    if ($error !== NULL) {
+      return $error;
+    }
     try {
       // Parse JSON request body.
       $content = $request->getContent();
