@@ -111,6 +111,10 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
    */
   #[DataProvider('discoveryConfigProvider')]
   public function testConfigOverrideCacheability(string $config_name): void {
+    if ($config_name === 'simple_oauth_client_registration.settings') {
+      $this->installEntitySchema('consumer');
+      $this->container->get('module_installer')->install(['simple_oauth_client_registration']);
+    }
     $factory = $this->container->get('config.factory');
     $stack = $this->container->get('request_stack');
     $override = new class ($stack) implements ConfigFactoryOverrideInterface {
@@ -211,6 +215,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
           'additional_signing_algorithms' => [2 => 'ES256', 5 => 'RS384'],
         ],
         'simple_oauth.settings' => ['disable_openid_connect' => $generation === 1],
+        'simple_oauth_client_registration.settings' => ['registration_access' => $generation === 1 ? 'disabled' : 'open'],
         'simple_oauth_pkce.settings' => [
           'enforcement' => 'optional',
           's256_enabled' => $generation !== 1,
@@ -223,7 +228,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
       $override_source = serialize($override->values);
       $claims->getClaimsSupported();
       $claims->getCodeChallengeMethodsSupported();
-      if ($config_name !== 'simple_oauth_server_metadata.settings') {
+      if (in_array($config_name, ['simple_oauth.settings', 'simple_oauth_pkce.settings'], TRUE)) {
         $this->assertSame($max_age, $claims->getCacheMaxAge());
         $this->assertSame($generation < 2, in_array($tag, $claims->getCacheTags(), TRUE));
       }
@@ -266,6 +271,9 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
               $this->assertSame(['RS256', 'ES256', 'RS384'], $decoded->id_token_signing_alg_values_supported);
             }
           }
+        }
+        elseif ($config_name === 'simple_oauth_client_registration.settings') {
+          $this->assertSame($generation !== 1, isset($metadata['registration_endpoint']));
         }
         elseif ($config_name === 'simple_oauth_pkce.settings') {
           $this->assertSame($generation === 1 ? ['plain'] : ['S256'], $metadata['code_challenge_methods_supported']);
@@ -326,6 +334,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
       'metadata' => ['simple_oauth_server_metadata.settings'],
       'oauth' => ['simple_oauth.settings'],
       'pkce' => ['simple_oauth_pkce.settings'],
+      'registration' => ['simple_oauth_client_registration.settings'],
     ];
   }
 

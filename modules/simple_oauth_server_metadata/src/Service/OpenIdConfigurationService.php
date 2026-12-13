@@ -102,13 +102,14 @@ class OpenIdConfigurationService implements CacheableDependencyInterface {
       'oauth_authorization_server_metadata_endpoint' => $this->endpointDiscoveryService->getOauthServerMetadataEndpoint(),
     ];
 
-    // Add registration endpoint if available and registration is open.
-    $registration_endpoint = $this->endpointDiscoveryService->isRegistrationOpen() ? $config->get('registration_endpoint') : NULL;
-    if ($registration_endpoint === NULL || $registration_endpoint === '') {
-      $registration_endpoint = $this->endpointDiscoveryService->getRegistrationEndpoint();
-    }
-    if ($registration_endpoint !== NULL) {
-      $metadata['registration_endpoint'] = $this->ensureAbsoluteUrl($registration_endpoint);
+    if ($this->endpointDiscoveryService->isRegistrationOpen()) {
+      $registration_endpoint = $config->get('registration_endpoint');
+      if ($registration_endpoint === NULL || $registration_endpoint === '') {
+        $registration_endpoint = $this->endpointDiscoveryService->getRegistrationEndpoint();
+      }
+      if ($registration_endpoint !== NULL) {
+        $metadata['registration_endpoint'] = $this->ensureAbsoluteUrl($registration_endpoint);
+      }
     }
 
     // Add claims locales if supported.
@@ -176,6 +177,7 @@ class OpenIdConfigurationService implements CacheableDependencyInterface {
     $this->validateMetadata($metadata);
 
     $this->generationCacheability = CacheableMetadata::createFromObject($config)
+      ->addCacheableDependency($this->configFactory->get('simple_oauth_client_registration.settings'))
       ->addCacheableDependency($this->scopeDiscoveryService)
       ->addCacheableDependency($this->claimsAuthDiscoveryService);
 

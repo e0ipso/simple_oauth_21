@@ -136,6 +136,7 @@ class ServerMetadataService implements CacheableDependencyInterface {
     }
 
     $this->generationCacheability = CacheableMetadata::createFromObject($config)
+      ->addCacheableDependency($this->configFactory->get('simple_oauth_client_registration.settings'))
       ->addCacheableDependency($this->scopeDiscovery)
       ->addCacheableDependency($this->claimsAuthDiscovery);
 
