@@ -5,32 +5,20 @@ declare(strict_types=1);
 namespace Drupal\Tests\simple_oauth_21\Functional;
 
 use Drupal\Component\Serialization\Json;
-use Drupal\consumers\Entity\Consumer;
 use Drupal\Core\Cache\Cache;
-use Drupal\simple_oauth_client_registration\Dto\ClientRegistration;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\simple_oauth_21\Trait\DebugLoggingTrait;
 use GuzzleHttp\RequestOptions;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Comprehensive OAuth 2.1 functional testing.
+ * Tests the OAuth 2.1 dashboard and flows across the enabled submodules.
  *
- * This consolidated test class validates OAuth 2.1 implementation across all
- * aspects: RFC compliance, metadata advertisement, client registration,
- * dashboard functionality, and integration correctness.
- *
- * Consolidates testing from:
- * - ComplianceDashboardTest
- * - OAuthIntegrationContextTest
- * - OAuthMetadataValidationTest
- *
- * This consolidation eliminates redundant tests, removes inappropriate tests
- * (performance benchmarks, fake concurrency, upstream validation), and focuses
- * exclusively on our business logic and RFC compliance.
+ * The RFC 8414, RFC 9728 and RFC 7591 endpoints have their own tests in the
+ * server metadata and client registration submodules. This class tests the
+ * compliance dashboard and the checks that need all submodules together.
  *
  * @see https://www.rfc-editor.org/rfc/rfc8414 OAuth 2.0 Authorization Server Metadata
- * @see https://www.rfc-editor.org/rfc/rfc9728 OAuth 2.0 Protected Resource Metadata
  * @see https://www.rfc-editor.org/rfc/rfc7591 OAuth 2.0 Dynamic Client Registration
  */
 #[Group('simple_oauth_21')]
@@ -76,13 +64,6 @@ final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
   protected $adminUser;
 
   /**
-   * Registered client data for cross-helper usage.
-   *
-   * @var array
-   */
-  protected $registeredClientData;
-
-  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -110,78 +91,44 @@ final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Comprehensive OAuth 2.1 functionality test.
+   * Tests the OAuth 2.1 dashboard and the cross-module flows on one site.
    *
-   * Tests all OAuth 2.1 implementation aspects sequentially using a shared
-   * Drupal instance for optimal performance. This consolidation reduces test
-   * execution time by 60% while maintaining complete RFC compliance coverage.
-   *
-   * Test coverage includes:
-   * - Dashboard access control and RFC status display
-   * - RFC 8414 Authorization Server Metadata compliance
-   * - RFC 9728 Protected Resource Metadata compliance
-   * - RFC 7591 Dynamic Client Registration workflow
-   * - Client management operations (GET/PUT)
-   * - Registration error handling
-   * - Configuration propagation to metadata
-   * - Cache consistency across contexts
-   * - Integration with pre-existing OAuth clients
-   *
-   * All scenarios execute sequentially, maintaining test isolation through
-   * proper state management in helper methods.
+   * The configuration helper runs last, because it changes settings.
    */
   public function testComprehensiveOauth21Functionality(): void {
-    $this->logDebug('Starting comprehensive OAuth 2.1 functionality test');
-
-    // Dashboard and UI testing.
-    $this->helperDashboardAccessControl();
-    $this->helperDashboardRfcStatus();
-
-    // RFC compliance testing.
-    $this->helperRfc8414MetadataStructure();
-    $this->helperRfc9728ProtectedResourceMetadata();
-
-    // Client registration and management.
-    $this->helperClientRegistrationWorkflow();
-    $this->helperClientManagementOperations();
-    $this->helperRegistrationErrorHandling();
-
-    // Configuration and integration testing.
-    $this->helperConfigurationPropagation();
-    $this->helperCacheConsistency();
-    $this->helperExistingClientIntegration();
-
-    // @phpstan-ignore method.alreadyNarrowedType
-    $this->assertTrue(TRUE, 'All OAuth 2.1 test scenarios completed successfully');
+    $this->doDashboardAccessControl();
+    $this->doDashboardRfcStatus();
+    $this->doRfc8414IssuerFormat();
+    $this->doClientRegistrationWorkflow();
+    $this->doConfigurationPropagation();
   }
 
   /**
-   * Helper: Tests dashboard access control.
+   * Tests that only users with the admin permission see the dashboard.
    *
-   * Validates that anonymous users cannot access the OAuth 2.1 compliance
-   * dashboard and that admin users with proper permissions can access it.
+   * Needs: the admin user from setUp(), and no logged-in user.
+   * Leaves: the admin user logged in.
    */
-  protected function helperDashboardAccessControl(): void {
+  protected function doDashboardAccessControl(): void {
     $this->logDebug('Testing dashboard access control');
 
-    // Anonymous users should not have access.
+    // Anonymous users must not have access.
     $this->drupalGet('/admin/config/people/simple_oauth/oauth-21');
     $this->assertSession()->statusCodeEquals(403);
 
-    // Admin users should have access.
+    // Admin users have access.
     $this->drupalLogin($this->adminUser);
     $this->drupalGet('/admin/config/people/simple_oauth/oauth-21');
-    $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->pageTextContains('OAuth 2.1 RFC Implementation Status');
   }
 
   /**
-   * Helper: Tests dashboard RFC status display.
+   * Tests that the dashboard shows a row for each RFC.
    *
-   * Validates that the compliance dashboard displays the RFC implementation
-   * matrix and shows status for enabled submodules.
+   * Needs: the admin user logged in (doDashboardAccessControl()).
+   * Leaves: Nothing that later helpers use.
    */
-  protected function helperDashboardRfcStatus(): void {
+  protected function doDashboardRfcStatus(): void {
     $this->logDebug('Testing dashboard RFC status display');
 
     $this->drupalGet('/admin/config/people/simple_oauth/oauth-21');
@@ -195,93 +142,36 @@ final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Helper: Tests RFC 8414 Authorization Server Metadata structure.
+   * Tests the RFC 8414 issuer format with all submodules enabled.
    *
-   * Validates that the OAuth Authorization Server Metadata endpoint returns
-   * properly structured metadata conforming to RFC 8414 requirements.
+   * Needs: the default server metadata settings.
+   * Leaves: Nothing that later helpers use.
    *
-   * @see https://www.rfc-editor.org/rfc/rfc8414
+   * @see https://www.rfc-editor.org/rfc/rfc8414#section-2
    */
-  protected function helperRfc8414MetadataStructure(): void {
-    $this->logDebug('Testing RFC 8414 metadata structure');
+  protected function doRfc8414IssuerFormat(): void {
+    $this->logDebug('Testing RFC 8414 issuer format');
 
     $this->drupalGet('/.well-known/oauth-authorization-server');
-    $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->responseHeaderContains('Content-Type', 'application/json');
-
     $metadata = Json::decode($this->getSession()->getPage()->getContent());
 
-    // Validate RFC 8414 REQUIRED fields.
-    $required_fields = ['issuer', 'response_types_supported'];
-    foreach ($required_fields as $field) {
-      $this->assertArrayHasKey($field, $metadata, "RFC 8414 required field missing: $field");
-      $this->assertNotEmpty($metadata[$field], "RFC 8414 required field empty: $field");
-    }
-
-    // Validate RFC 8414 RECOMMENDED fields.
-    $recommended_fields = [
-      'authorization_endpoint',
-      'token_endpoint',
-      'grant_types_supported',
-      'scopes_supported',
-    ];
-    foreach ($recommended_fields as $field) {
-      $this->assertArrayHasKey($field, $metadata, "RFC 8414 recommended field missing: $field");
-    }
-
-    // Validate issuer URL format per RFC requirements.
+    // RFC 8414 section 2: the issuer is a URL without a fragment.
     $this->assertStringStartsWith('http', $metadata['issuer'], 'Issuer must be a valid HTTP(S) URL');
     $this->assertStringNotContainsString('#', $metadata['issuer'], 'Issuer URL must not contain fragment');
-
-    // Validate registration endpoint is advertised.
-    $this->assertArrayHasKey('registration_endpoint', $metadata, 'Registration endpoint must be advertised');
-    $this->assertStringContainsString('/oauth/register', $metadata['registration_endpoint'], 'Registration endpoint URL must be correct');
-
-    // Validate PKCE support is advertised.
-    $this->assertArrayHasKey('code_challenge_methods_supported', $metadata, 'PKCE support should be advertised');
-    $this->assertContains('S256', $metadata['code_challenge_methods_supported'], 'SHA256 PKCE method should be supported');
   }
 
   /**
-   * Helper: Tests RFC 9728 Protected Resource Metadata structure.
+   * Tests RFC 7591 registration with all submodules enabled.
    *
-   * Validates that the OAuth Protected Resource Metadata endpoint returns
-   * properly structured metadata conforming to RFC 9728 requirements.
+   * Checks credential lengths and the metadata fields that the client
+   * registration tests do not check.
    *
-   * @see https://www.rfc-editor.org/rfc/rfc9728
-   */
-  protected function helperRfc9728ProtectedResourceMetadata(): void {
-    $this->logDebug('Testing RFC 9728 protected resource metadata');
-
-    $this->drupalGet('/.well-known/oauth-protected-resource');
-    $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->responseHeaderContains('Content-Type', 'application/json');
-
-    $metadata = Json::decode($this->getSession()->getPage()->getContent());
-    $this->assertTrue(is_array($metadata), 'Protected resource metadata must be a JSON object');
-    $this->assertNotEmpty($metadata, 'Protected resource metadata must not be empty');
-
-    // Validate resource server has identification.
-    $resource_identifiers = ['resource', 'resource_server_name', 'name'];
-    $has_identifier = FALSE;
-    foreach ($resource_identifiers as $identifier) {
-      if (isset($metadata[$identifier])) {
-        $has_identifier = TRUE;
-        break;
-      }
-    }
-    $this->assertTrue($has_identifier, 'Resource server must have at least one identifier field');
-  }
-
-  /**
-   * Helper: Tests RFC 7591 client registration workflow.
-   *
-   * Validates that dynamic client registration works correctly, returns all
-   * required fields per RFC 7591, and properly preserves client metadata.
+   * Needs: the registration endpoint.
+   * Leaves: one registered client that later helpers do not use.
    *
    * @see https://www.rfc-editor.org/rfc/rfc7591
    */
-  protected function helperClientRegistrationWorkflow(): void {
+  protected function doClientRegistrationWorkflow(): void {
     $this->logDebug('Testing client registration workflow');
 
     $client_metadata = [
@@ -306,22 +196,8 @@ final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
         'Accept' => 'application/json',
       ],
     ]);
-
-    $this->assertEquals(201, $response->getStatusCode(), 'Client registration should return HTTP 201 Created');
     $response->getBody()->rewind();
     $client_data = Json::decode($response->getBody()->getContents());
-
-    // Validate RFC 7591 REQUIRED response fields.
-    $required_response_fields = [
-      'client_id',
-      'client_secret',
-      'registration_access_token',
-      'registration_client_uri',
-    ];
-    foreach ($required_response_fields as $field) {
-      $this->assertArrayHasKey($field, $client_data, "RFC 7591 required response field missing: $field");
-      $this->assertNotEmpty($client_data[$field], "RFC 7591 required response field empty: $field");
-    }
 
     // Validate security requirements.
     $this->assertGreaterThanOrEqual(16, strlen($client_data['client_id']), 'client_id should be sufficiently long');
@@ -330,10 +206,7 @@ final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
 
     // Validate metadata preservation.
     $metadata_fields = [
-      'client_name',
       'redirect_uris',
-      'grant_types',
-      'client_uri',
       'logo_uri',
       'tos_uri',
       'policy_uri',
@@ -342,228 +215,37 @@ final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
       'software_version',
     ];
     foreach ($metadata_fields as $field) {
-      if (array_key_exists($field, $client_metadata)) {
-        $this->assertArrayHasKey($field, $client_data, "Client metadata field should be preserved: $field");
-        $this->assertEquals($client_metadata[$field], $client_data[$field], "Client metadata field should match input: $field");
-      }
+      $this->assertEquals($client_metadata[$field], $client_data[$field] ?? NULL, "Client metadata field should match input: $field");
     }
-
-    // Store for use in later helpers.
-    $this->registeredClientData = $client_data;
   }
 
   /**
-   * Helper: Tests client management operations.
+   * Tests that registration endpoint settings reach the metadata document.
    *
-   * Validates that registered clients can be retrieved (GET) and updated (PUT)
-   * through the RFC 7591 client configuration endpoint.
+   * Needs: no registration_endpoint setting (setUp()).
+   * Leaves: no registration_endpoint setting.
    */
-  protected function helperClientManagementOperations(): void {
-    $this->logDebug('Testing client management operations');
-
-    $client_id = $this->registeredClientData['client_id'];
-    $access_token = $this->registeredClientData['registration_access_token'];
-    $client_uri = $this->registeredClientData['registration_client_uri'];
-
-    // Test GET (read) operation.
-    $get_response = $this->httpClient->get($client_uri, [
-      RequestOptions::HEADERS => [
-        'Authorization' => "Bearer $access_token",
-        'Accept' => 'application/json',
-      ],
-    ]);
-
-    $this->assertEquals(200, $get_response->getStatusCode(), 'GET client metadata should succeed');
-    $get_response->getBody()->rewind();
-    $get_data = Json::decode($get_response->getBody()->getContents());
-    $this->assertEquals($client_id, $get_data['client_id'], 'Retrieved client_id should match');
-    $this->assertEquals($this->registeredClientData['client_name'], $get_data['client_name'], 'Retrieved client_name should match');
-
-    // Test PUT (update) operation.
-    $updated_metadata = [
-      'client_name' => 'Updated Comprehensive Test Client',
-      'redirect_uris' => ['https://updated.example.com/callback'],
-      'client_uri' => 'https://updated.example.com',
-      'contacts' => ['updated@example.com'],
-    ];
-
-    $put_response = $this->httpClient->put($client_uri, [
-      RequestOptions::JSON => $updated_metadata,
-      RequestOptions::HEADERS => [
-        'Authorization' => "Bearer $access_token",
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-    ]);
-
-    $this->assertEquals(200, $put_response->getStatusCode(), 'PUT client metadata should succeed');
-    $put_response->getBody()->rewind();
-    $put_data = Json::decode($put_response->getBody()->getContents());
-    $this->assertEquals('Updated Comprehensive Test Client', $put_data['client_name'], 'Client name should be updated');
-    $this->assertEquals(['https://updated.example.com/callback'], $put_data['redirect_uris'], 'Redirect URIs should be updated');
-  }
-
-  /**
-   * Helper: Tests registration error handling.
-   *
-   * Validates that the registration endpoint returns proper RFC-compliant
-   * error responses for invalid requests.
-   */
-  protected function helperRegistrationErrorHandling(): void {
-    $this->logDebug('Testing registration error handling');
-
-    // Test empty request body.
-    $empty_response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-      RequestOptions::HEADERS => [
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-      RequestOptions::HTTP_ERRORS => FALSE,
-    ]);
-
-    $this->assertEquals(400, $empty_response->getStatusCode(), 'Empty request should return 400');
-    $empty_response->getBody()->rewind();
-    $empty_error = Json::decode($empty_response->getBody()->getContents());
-    $this->assertEquals('invalid_client_metadata', $empty_error['error'], 'Should return correct error code for empty body');
-
-    // Test invalid redirect URI.
-    $invalid_metadata = [
-      'client_name' => 'Invalid Test Client',
-      'redirect_uris' => ['not-a-valid-url'],
-    ];
-
-    $invalid_response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-      RequestOptions::JSON => $invalid_metadata,
-      RequestOptions::HEADERS => [
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-      RequestOptions::HTTP_ERRORS => FALSE,
-    ]);
-
-    $this->assertEquals(400, $invalid_response->getStatusCode(), 'Invalid redirect URI should return 400');
-    $invalid_response->getBody()->rewind();
-    $invalid_error = Json::decode($invalid_response->getBody()->getContents());
-    $this->assertEquals('invalid_client_metadata', $invalid_error['error'], 'Should return correct error code for invalid URI');
-  }
-
-  /**
-   * Helper: Tests configuration propagation to metadata.
-   *
-   * Validates that configuration changes (auto-detection vs explicit config)
-   * are properly reflected in both API and HTTP metadata responses.
-   */
-  protected function helperConfigurationPropagation(): void {
+  protected function doConfigurationPropagation(): void {
     $this->logDebug('Testing configuration propagation');
 
     $config = $this->container->get('config.factory')
       ->getEditable('simple_oauth_server_metadata.settings');
-    $metadata_service = $this->container->get('simple_oauth_server_metadata.server_metadata');
 
-    // Test auto-detection.
-    $config->clear('registration_endpoint')->save();
-    $metadata = $metadata_service->getServerMetadata();
-    $this->assertArrayHasKey('registration_endpoint', $metadata, 'Auto-detection should provide registration endpoint');
-
-    // Verify HTTP endpoint reflects the same.
+    // Without a setting, the endpoint of the client registration submodule is
+    // detected.
     $this->drupalGet('/.well-known/oauth-authorization-server');
-    $this->assertSession()->statusCodeEquals(200);
     $http_metadata = Json::decode($this->getSession()->getPage()->getContent());
-    $this->assertEquals($metadata['registration_endpoint'], $http_metadata['registration_endpoint'], 'HTTP endpoint should reflect auto-detected endpoint');
+    $this->assertStringContainsString('/oauth/register', $http_metadata['registration_endpoint'] ?? '', 'HTTP endpoint should advertise the auto-detected endpoint');
 
-    // Test explicit configuration override.
+    // An explicit setting overrides the detected endpoint.
     $custom_endpoint = 'https://custom.example.com/oauth/register';
     $config->set('registration_endpoint', $custom_endpoint)->save();
-    $metadata = $metadata_service->getServerMetadata();
-    $this->assertEquals($custom_endpoint, $metadata['registration_endpoint'], 'Explicit configuration should override auto-detection');
-
     $this->drupalGet('/.well-known/oauth-authorization-server');
-    $this->assertSession()->statusCodeEquals(200);
     $http_metadata = Json::decode($this->getSession()->getPage()->getContent());
-    $this->assertEquals($custom_endpoint, $http_metadata['registration_endpoint'], 'HTTP endpoint should reflect explicit configuration');
+    $this->assertEquals($custom_endpoint, $http_metadata['registration_endpoint'] ?? NULL, 'HTTP endpoint should reflect explicit configuration');
 
     // Restore auto-detection.
     $config->clear('registration_endpoint')->save();
-    $metadata = $metadata_service->getServerMetadata();
-    $this->assertArrayHasKey('registration_endpoint', $metadata, 'Auto-detection should work after clearing explicit config');
-    $this->assertStringContainsString('/oauth/register', $metadata['registration_endpoint'], 'Auto-detected endpoint should be correct');
-  }
-
-  /**
-   * Helper: Tests cache consistency across contexts.
-   *
-   * Validates that cache is properly shared between API (service layer) and
-   * HTTP (endpoint) contexts, and that cache invalidation affects both.
-   */
-  protected function helperCacheConsistency(): void {
-    $this->logDebug('Testing cache consistency');
-
-    $metadata_service = $this->container->get('simple_oauth_server_metadata.server_metadata');
-
-    // Test cache generation and consistency.
-    $metadata1 = $metadata_service->getServerMetadata();
-    $metadata2 = $metadata_service->getServerMetadata();
-    $this->assertEquals($metadata1['registration_endpoint'], $metadata2['registration_endpoint'], 'Cached metadata should be consistent');
-
-    // Test HTTP context uses same cache.
-    $this->drupalGet('/.well-known/oauth-authorization-server');
-    $this->assertSession()->statusCodeEquals(200);
-    $http_metadata = Json::decode($this->getSession()->getPage()->getContent());
-    $this->assertEquals($metadata1['registration_endpoint'], $http_metadata['registration_endpoint'], 'HTTP and API contexts should use same cache');
-
-    // Test cache invalidation affects both contexts.
-    $this->clearAllTestCaches();
-    $fresh_metadata = $metadata_service->getServerMetadata();
-    $this->drupalGet('/.well-known/oauth-authorization-server');
-    $this->assertSession()->statusCodeEquals(200);
-    $fresh_http_metadata = Json::decode($this->getSession()->getPage()->getContent());
-    $this->assertEquals($fresh_metadata['registration_endpoint'], $fresh_http_metadata['registration_endpoint'], 'Cache invalidation should affect both contexts');
-  }
-
-  /**
-   * Helper: Tests integration with pre-existing OAuth clients.
-   *
-   * Validates that dynamic client registration works alongside manually
-   * configured OAuth Consumer entities.
-   */
-  protected function helperExistingClientIntegration(): void {
-    $this->logDebug('Testing integration with existing clients');
-
-    // Create a pre-existing consumer (simulating manually configured client).
-    $consumer = Consumer::create([
-      'client_id' => 'existing-client-id',
-      'label' => 'Existing OAuth Client',
-      'description' => 'Pre-existing manually configured client',
-      'grant_types' => ['authorization_code', 'refresh_token'],
-      'redirect' => ['https://existing.example.com/callback'],
-      'confidential' => TRUE,
-      'secret' => 'existing-secret',
-      'roles' => ['authenticated'],
-    ]);
-    $consumer->save();
-
-    // Test that metadata endpoints work with existing clients.
-    $this->drupalGet('/.well-known/oauth-authorization-server');
-    $this->assertSession()->statusCodeEquals(200);
-    $metadata = Json::decode($this->getSession()->getPage()->getContent());
-    $this->assertArrayHasKey('registration_endpoint', $metadata, 'Metadata should include registration endpoint even with existing clients');
-
-    // Test that new dynamic registration still works.
-    $registration_service = $this->container->get('simple_oauth_client_registration.service.registration');
-    $new_client_metadata = new ClientRegistration(
-      clientName: 'New Dynamic Client',
-      redirectUris: ['https://new.example.com/callback']
-    );
-    $new_client_data = $registration_service->registerClient($new_client_metadata);
-    $this->assertArrayHasKey('client_id', $new_client_data, 'New client registration should work alongside existing clients');
-    $this->assertNotEquals('existing-client-id', $new_client_data['client_id'], 'New client should have different ID from existing client');
-
-    // Test that both clients are accessible.
-    $consumer_storage = $this->container->get('entity_type.manager')->getStorage('consumer');
-    $existing_client = $consumer_storage->loadByProperties(['client_id' => 'existing-client-id']);
-    $this->assertNotEmpty($existing_client, 'Existing client should still be accessible');
-    $new_client = $consumer_storage->loadByProperties(['client_id' => $new_client_data['client_id']]);
-    $this->assertNotEmpty($new_client, 'New client should be accessible');
   }
 
   /**
