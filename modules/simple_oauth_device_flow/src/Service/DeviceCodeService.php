@@ -284,7 +284,9 @@ final class DeviceCodeService {
       $generation = $this->settings->getGenerationSettings();
       // Resolve all public names before issuing or persisting credentials.
       $scopes = [];
-      foreach (array_filter(explode(' ', trim($scope)), static fn(string $name): bool => $name !== '') as $name) {
+      // Each scope name counts one time, however often the request repeats it.
+      $names = array_unique(array_filter(explode(' ', trim($scope)), static fn(string $name): bool => $name !== ''));
+      foreach ($names as $name) {
         $resolved = $this->scopeRepository->getScopeEntityByIdentifier($name);
         if (!$resolved instanceof ScopeEntityInterface) {
           throw OAuthServerException::invalidScope($name);
