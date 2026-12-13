@@ -880,6 +880,29 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
   }
 
   /**
+   * Tests client metadata URI fields accept only http and https URLs.
+   */
+  public function testMetadataUriSchemes(): void {
+    $serializer = $this->container->get('serializer');
+    $fields = ['client_uri', 'logo_uri', 'tos_uri', 'policy_uri', 'jwks_uri'];
+    foreach ($fields as $field) {
+      foreach (['internal://x///example.org', 'ftp://example.org/file', 'javascript://example.org/'] as $uri) {
+        try {
+          $serializer->denormalize([$field => $uri], ClientRegistration::class);
+          $this->fail(sprintf('%s must reject %s.', $field, $uri));
+        }
+        catch (BadRequestHttpException $e) {
+          $this->assertStringStartsWith('Invalid URI for ' . $field, $e->getMessage());
+        }
+      }
+      foreach (['http://example.org/', 'HTTPS://example.org/path'] as $uri) {
+        $registration = $serializer->denormalize([$field => $uri], ClientRegistration::class);
+        $this->assertSame($uri, $registration->toArray()[$field]);
+      }
+    }
+  }
+
+  /**
    * Tests Drupal validates completed fields before creation and partial update.
    */
   public function testEntityValidation(): void {
