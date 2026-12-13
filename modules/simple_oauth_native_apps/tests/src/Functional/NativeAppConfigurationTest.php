@@ -54,6 +54,7 @@ final class NativeAppConfigurationTest extends TokenBearerFunctionalTestBase {
     $this->helperConfigurationSchemaValidation();
     $this->helperFormDocumentation();
     $this->helperModuleDependencies();
+    $this->helperRememberedApprovalConsent();
   }
 
   /**
@@ -269,6 +270,50 @@ final class NativeAppConfigurationTest extends TokenBearerFunctionalTestBase {
   protected function helperModuleDependencies(): void {
     $module_handler = $this->container->get('module_handler');
     $this->assertTrue($module_handler->moduleExists('simple_oauth_native_apps'));
+  }
+
+  /**
+   * Helper: Tests that only confidential clients skip the consent form.
+   *
+   * A public client gets the consent form for each request, also after the
+   * user allowed the same scopes before (RFC 8252 section 8.6).
+   */
+  protected function helperRememberedApprovalConsent(): void {
+    $this->drupalLogin($this->drupalCreateUser(['grant simple_oauth codes']));
+    $this->client->set('native_app_override', 'native')
+      ->set('remember_approval', TRUE)->set('confidential', FALSE)->save();
+    $this->assertTrue($this->authorizeWithConsentCheck(), 'A public client gets the consent form.');
+    $this->assertTrue($this->authorizeWithConsentCheck(), 'A public client gets the consent form again.');
+
+    $this->client->set('confidential', TRUE)->save();
+    $this->assertFalse($this->authorizeWithConsentCheck(), 'A confidential client uses the remembered approval.');
+  }
+
+  /**
+   * Requests an authorization code, and allows the request if a form shows.
+   *
+   * @return bool
+   *   TRUE if the consent form showed, FALSE otherwise.
+   */
+  private function authorizeWithConsentCheck(): bool {
+    $verifier = self::base64urlencode(random_bytes(32));
+    $this->drupalGet(Url::fromRoute('oauth2_token.authorize'), [
+      'query' => [
+        'client_id' => $this->client->getClientId(),
+        'response_type' => 'code',
+        'redirect_uri' => $this->redirectUri,
+        'scope' => 'test:scope1',
+        'code_challenge' => self::base64urlencode(hash('sha256', $verifier, TRUE)),
+        'code_challenge_method' => 'S256',
+      ],
+    ]);
+    $consent = $this->getSession()->getPage()->hasButton('Allow');
+    if ($consent) {
+      $this->submitForm([], 'Allow');
+    }
+    parse_str(parse_url($this->getSession()->getCurrentUrl(), PHP_URL_QUERY) ?? '', $query);
+    $this->assertArrayHasKey('code', $query);
+    return $consent;
   }
 
 }

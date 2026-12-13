@@ -61,6 +61,12 @@ services:
   simple_oauth_native_apps.client_description:
     class: Drupal\simple_oauth_native_apps\Service\NativeClientDescription
 
+  simple_oauth_native_apps.known_clients:
+    class: Drupal\simple_oauth_native_apps\Service\ConfidentialKnownClientsRepository
+    decorates: simple_oauth.known_clients
+    arguments:
+      - '@simple_oauth_native_apps.known_clients.inner'
+
   simple_oauth_native_apps.native_client_detector:
     class: Drupal\simple_oauth_native_apps\Service\NativeClientDetector
     arguments:
