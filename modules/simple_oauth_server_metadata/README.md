@@ -185,7 +185,7 @@ The protected resource metadata endpoint returns JSON metadata conforming to RFC
   "resource": "https://your-drupal-site.com",
   "authorization_servers": ["https://your-drupal-site.com"],
   "scopes_supported": ["read", "write", "admin"],
-  "bearer_methods_supported": ["header", "body", "query"],
+  "bearer_methods_supported": ["header"],
   "resource_documentation": "https://your-drupal-site.com/docs/api",
   "scope_policy_uri": "https://your-drupal-site.com/scope-policy"
 }

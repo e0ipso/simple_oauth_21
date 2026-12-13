@@ -950,7 +950,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
     $this->assertNotContains('url.query_args', $third->getCacheableMetadata()->getCacheContexts());
     $this->assertContains('extension:baseline', $third->getCacheableMetadata()->getCacheTags());
     $this->assertContains('url.site', $third->getCacheableMetadata()->getCacheContexts());
-    $this->assertSame(['header', 'body', 'query'], json_decode($third->getContent(), TRUE)['bearer_methods_supported']);
+    $this->assertSame(['header'], json_decode($third->getContent(), TRUE)['bearer_methods_supported']);
   }
 
   /**

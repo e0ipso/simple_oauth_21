@@ -130,8 +130,8 @@ The controller:
   ],
 
   // DEFAULT
-  'bearer_methods_supported' => [                   // Default methods
-    'header', 'body', 'query'
+  'bearer_methods_supported' => [                   // Authorization header only
+    'header'
   ],
 
   // CONFIGURABLE (from simple_oauth_server_metadata.settings)
