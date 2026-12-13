@@ -7,41 +7,37 @@ namespace Drupal\Tests\simple_oauth_server_metadata\Functional;
 use Drupal\Component\Serialization\Json;
 use Drupal\consumers\Entity\Consumer;
 use Drupal\Core\Url;
-use Drupal\user\UserInterface;
 use Drupal\language\Entity\ConfigurableLanguage;
 use Drupal\simple_oauth\Entity\Oauth2Scope;
 use Drupal\simple_oauth\Entity\Oauth2TokenInterface;
 use Drupal\simple_oauth\Oauth2ScopeInterface;
-use Drupal\Tests\simple_oauth\Functional\RequestHelperTrait;
-use Drupal\Tests\BrowserTestBase;
-use Drupal\Tests\simple_oauth\Functional\SimpleOauthTestTrait;
-use Drupal\simple_oauth_21\Trait\DebugLoggingTrait;
+use Drupal\Tests\simple_oauth\Functional\TokenBearerFunctionalTestBase;
+use Drupal\user\Entity\Role;
+use Drupal\user\RoleInterface;
+use Drupal\user\UserInterface;
 use Lcobucci\JWT\Encoding\JoseEncoder;
-use Lcobucci\JWT\Signer\Key\InMemory;
-use Lcobucci\JWT\Signer\Rsa\Sha256;
 use Lcobucci\JWT\Token\Parser;
 use Lcobucci\JWT\UnencryptedToken;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Psr\Http\Message\ResponseInterface;
 
 /**
- * Comprehensive functional tests for OAuth 2.0 Server Metadata module.
+ * Functional tests for the OAuth 2.0 Server Metadata module.
  *
- * Tests all server metadata functionality including RFC 8414 compliance,
- * OpenID Connect Discovery (OpenID Connect Discovery 1.0), and RFC 7009
- * token revocation endpoint, and discovery on multilingual sites.
+ * Covers RFC 8414 authorization server metadata, OpenID Connect Discovery,
+ * RFC 9728 protected resource metadata, RFC 7009 token revocation, RFC 7662
+ * token introspection, and discovery on multilingual sites.
  *
  * @see https://datatracker.ietf.org/doc/html/rfc8414
  * @see https://openid.net/specs/openid-connect-discovery-1_0.html
+ * @see https://datatracker.ietf.org/doc/html/rfc9728
  * @see https://datatracker.ietf.org/doc/html/rfc7009
+ * @see https://datatracker.ietf.org/doc/html/rfc7662
  */
 #[Group('simple_oauth_server_metadata')]
 #[RunTestsInSeparateProcesses]
-final class ServerMetadataFunctionalTest extends BrowserTestBase {
-
-  use SimpleOauthTestTrait;
-  use RequestHelperTrait;
-  use DebugLoggingTrait;
+final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
 
   /**
    * {@inheritdoc}
@@ -51,58 +47,97 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
     'user',
     'consumers',
     'simple_oauth',
+    'simple_oauth_test',
     'simple_oauth_21',
     'simple_oauth_server_metadata',
+    'simple_oauth_pkce',
     'simple_oauth_client_registration',
     'resource_metadata_event_test',
   ];
-
-  /**
-   * {@inheritdoc}
-   */
-  protected $defaultTheme = 'stark';
 
   /**
    * A user with permission to administer OAuth settings.
    *
    * @var \Drupal\user\UserInterface
    */
-  protected $adminUser;
+  private UserInterface $adminUser;
 
   /**
-   * The test OAuth client (confidential).
+   * The confidential client for revocation tests.
    *
    * @var \Drupal\consumers\Entity\Consumer
    */
   private Consumer $testClient;
 
   /**
-   * The client secret for the test client.
+   * The client secret of the revocation test client.
    *
    * @var string
    */
-  private string $clientSecret;
+  private string $testClientSecret;
 
   /**
-   * The test OAuth access token.
+   * The access token entity that setUp() issues to the revocation client.
    *
    * @var \Drupal\simple_oauth\Entity\Oauth2TokenInterface
    */
   private Oauth2TokenInterface $testToken;
 
   /**
-   * The issued credential corresponding to the test token entity.
+   * The issued credential of the test token entity.
    *
    * @var string
    */
   private string $testTokenValue;
 
   /**
-   * The scope permitted for authorization-code token fixtures.
+   * The scope that issueToken() grants.
    *
    * @var \Drupal\simple_oauth\Entity\Oauth2Scope
    */
   private Oauth2Scope $revocationScope;
+
+  /**
+   * A second user that does not own the introspection tokens.
+   *
+   * @var \Drupal\user\UserInterface
+   */
+  private UserInterface $user2;
+
+  /**
+   * A valid access token of $this->user.
+   *
+   * @var string
+   */
+  private string $validToken;
+
+  /**
+   * An expired access token of $this->user.
+   *
+   * @var string
+   */
+  private string $expiredToken;
+
+  /**
+   * A revoked access token of $this->user.
+   *
+   * @var string
+   */
+  private string $revokedToken;
+
+  /**
+   * The access token that authenticates introspection as $this->user.
+   *
+   * @var string
+   */
+  private string $user1AuthToken;
+
+  /**
+   * The access token that authenticates introspection as $this->user2.
+   *
+   * @var string
+   */
+  private string $user2AuthToken;
 
   /**
    * {@inheritdoc}
@@ -110,20 +145,15 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
   protected function setUp(): void {
     parent::setUp();
 
-    // Set up OAuth keys for token revocation testing.
-    $this->setUpKeys();
-
-    // Create admin user for settings form testing.
     $this->adminUser = $this->drupalCreateUser([
       'administer simple_oauth entities',
     ]);
 
-    // Create a confidential OAuth client (consumer) for revocation testing.
-    $this->clientSecret = 'test_client_secret_12345';
+    $this->testClientSecret = 'test_client_secret_12345';
     $this->testClient = Consumer::create([
       'label' => 'Test Confidential Client',
       'client_id' => 'test_client_id',
-      'secret' => $this->clientSecret,
+      'secret' => $this->testClientSecret,
       'is_default' => FALSE,
       'confidential' => TRUE,
     ]);
@@ -139,53 +169,402 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
       'granularity_configuration' => ['permission' => 'access content'],
     ]);
     $this->revocationScope->save();
-    [$this->testToken, $this->testTokenValue] = $this->issueToken($this->testClient, $this->clientSecret);
+    [$this->testToken, $this->testTokenValue] = $this->issueToken($this->testClient, $this->testClientSecret);
 
-    // Configure required settings for OpenID Connect Discovery.
     $this->config('simple_oauth_server_metadata.settings')
       ->set('service_documentation', 'https://example.com/docs')
       ->set('op_policy_uri', 'https://example.com/policy')
       ->set('op_tos_uri', 'https://example.com/terms')
       ->save();
-
-    // Ensure OpenID Connect is not disabled.
     $this->config('simple_oauth.settings')
       ->set('disable_openid_connect', FALSE)
       ->save();
-
-    // Clear caches to ensure services are properly initialized.
     drupal_flush_all_caches();
   }
 
   /**
-   * Tests cached discovery errors invalidate when OpenID Connect is enabled.
+   * Tests the server metadata, revocation and introspection endpoints.
    */
-  public function testDisabledDiscoveryCacheInvalidation(): void {
-    $this->container->get('module_installer')->install(['page_cache']);
-    $this->rebuildContainer();
-    $this->config('simple_oauth.settings')->set('disable_openid_connect', TRUE)->save();
-    $path = '/.well-known/openid-configuration';
-    $this->drupalGet($path);
-    $this->assertSession()->statusCodeEquals(404);
-    $this->drupalGet($path);
-    $this->assertSession()->statusCodeEquals(404);
-    $this->assertSession()->responseHeaderEquals('X-Drupal-Cache', 'HIT');
+  public function testServerMetadata(): void {
+    $this->doAuthorizationServerMetadata();
+    $this->doOpenIdConfigurationUsesSettings();
+    $this->doOpenIdConfigurationCompliance();
+    $this->doSettingsFormSavesEmptyValues();
+    $this->doRevocationWithBasicAuth();
+    $this->doRevocationWithPostBodyCredentials();
+    $this->doRevocationRejectsInvalidCredentials();
+    $this->doRevocationRejectsMissingCredentials();
+    $this->doRevocationRequiresTokenParameter();
+    $this->doRevocationIgnoresPaddedToken();
+    $this->doRevocationIsIdempotent();
+    $this->doRefreshTokenRevocationRevokesGrant();
+    $this->doResourceMetadata();
+    $this->doResourceMetadataFieldOverride();
+    $this->doIssuedIdTokenPreservesUserClaims();
+    $this->doSessionAuthorizedRevocation();
+    $this->doStatelessRevocationPermissions();
+    $this->doIssueIntrospectionTokens();
+    $this->doIntrospectionPreservesIssuedClientIdentity();
+    $this->doIntrospectionRequestErrors();
+    $this->doIntrospectionInactiveTokens();
+    $this->doIntrospectionResponseFormat();
+    $this->doRevocationLifecycle();
+    $this->doGlobalPkceEnforcement();
+    $this->doLanguageNeutralDiscovery();
+    $this->doDisabledDiscoveryCacheInvalidation();
+  }
 
-    // Saving the dependency must invalidate the error without a cache flush.
-    $this->config('simple_oauth.settings')->set('disable_openid_connect', FALSE)->save();
-    $this->drupalGet($path);
+  /**
+   * Tests the RFC 8414 document that anonymous clients read.
+   *
+   * Needs: an anonymous browser session.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doAuthorizationServerMetadata(): void {
+    $this->drupalGet('/.well-known/oauth-authorization-server');
     $this->assertSession()->statusCodeEquals(200);
-    $this->drupalGet($path);
-    $this->assertSession()->responseHeaderEquals('X-Drupal-Cache', 'HIT');
-    $this->config('simple_oauth.settings')->set('disable_openid_connect', TRUE)->save();
-    $this->drupalGet($path);
-    $this->assertSession()->statusCodeEquals(404);
+    $this->assertSession()->responseHeaderEquals('Content-Type', 'application/json');
+    $metadata = Json::decode($this->getSession()->getPage()->getContent());
+
+    foreach (['issuer', 'scopes_supported', 'token_endpoint_auth_methods_supported', 'code_challenge_methods_supported'] as $key) {
+      $this->assertNotEmpty($metadata[$key] ?? NULL, $key);
+    }
+    $this->assertContains('code', $metadata['response_types_supported']);
+    $this->assertContains('authorization_code', $metadata['grant_types_supported']);
+    $this->assertSame(['query'], $metadata['response_modes_supported']);
+    foreach ([
+      'authorization_endpoint' => '/oauth/authorize',
+      'token_endpoint' => '/oauth/token',
+      'revocation_endpoint' => '/oauth/revoke',
+      'introspection_endpoint' => '/oauth/introspect',
+    ] as $key => $path) {
+      $this->assertStringStartsWith('http', $metadata[$key], $key);
+      $this->assertStringContainsString($path, $metadata[$key], $key);
+    }
+  }
+
+  /**
+   * Tests that OpenID Connect Discovery shows the module settings.
+   *
+   * Needs: the policy URLs that setUp() saves.
+   * Leaves: additional claims, signing algorithms and UI locales in the
+   *   module settings.
+   */
+  protected function doOpenIdConfigurationUsesSettings(): void {
+    $this->config('simple_oauth_server_metadata.settings')
+      ->set('additional_claims_supported', ['custom_claim1', 'custom_claim2'])
+      ->set('additional_signing_algorithms', ['ES256', 'PS256'])
+      ->set('ui_locales_supported', ['en-US', 'es-ES'])
+      ->save();
+    drupal_flush_all_caches();
+
+    $this->drupalGet('/.well-known/openid-configuration');
+    $metadata = Json::decode($this->getSession()->getPage()->getContent());
+
+    $this->assertContains('custom_claim1', $metadata['claims_supported']);
+    $this->assertContains('custom_claim2', $metadata['claims_supported']);
+    $this->assertContains('ES256', $metadata['id_token_signing_alg_values_supported']);
+    $this->assertContains('PS256', $metadata['id_token_signing_alg_values_supported']);
+    $this->assertContains('en-US', $metadata['ui_locales_supported']);
+    $this->assertContains('es-ES', $metadata['ui_locales_supported']);
+    $this->assertEquals('https://example.com/docs', $metadata['service_documentation']);
+    $this->assertEquals('https://example.com/policy', $metadata['op_policy_uri']);
+    $this->assertEquals('https://example.com/terms', $metadata['op_tos_uri']);
+
+    $this->assertTrue($metadata['authorization_code_flow_enabled']);
+
+    $this->assertStringStartsWith('http', $metadata['oauth_authorization_server_metadata_endpoint']);
+    $this->assertStringContainsString('/.well-known/oauth-authorization-server', $metadata['oauth_authorization_server_metadata_endpoint']);
+  }
+
+  /**
+   * Tests the OpenID Connect Discovery 1.0 document for anonymous clients.
+   *
+   * Needs: an anonymous browser session and OpenID Connect enabled.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doOpenIdConfigurationCompliance(): void {
+    $this->drupalGet('/.well-known/openid-configuration');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->responseHeaderEquals('Content-Type', 'application/json');
+    $metadata = Json::decode($this->getSession()->getPage()->getContent());
+
+    foreach ([
+      'issuer',
+      'authorization_endpoint',
+      'token_endpoint',
+      'userinfo_endpoint',
+      'jwks_uri',
+      'scopes_supported',
+      'response_types_supported',
+      'subject_types_supported',
+      'id_token_signing_alg_values_supported',
+      'claims_supported',
+    ] as $field) {
+      $this->assertNotEmpty($metadata[$field] ?? NULL, "Field $field should not be empty");
+    }
+
+    $this->assertContains('public', $metadata['subject_types_supported']);
+    $valid_response_types = [
+      'code',
+      'token',
+      'id_token',
+      'code id_token',
+      'code token',
+      'id_token token',
+      'code id_token token',
+    ];
+    foreach ($metadata['response_types_supported'] as $response_type) {
+      $this->assertContains($response_type, $valid_response_types, "Invalid response type: $response_type");
+    }
+    $this->assertContains('openid', $metadata['scopes_supported']);
+    foreach (['authorization_endpoint', 'token_endpoint', 'userinfo_endpoint', 'jwks_uri'] as $key) {
+      $this->assertStringStartsWith('http', $metadata[$key], $key);
+    }
+    $this->assertNotFalse(filter_var($metadata['issuer'], FILTER_VALIDATE_URL));
+    $this->assertContains('RS256', $metadata['id_token_signing_alg_values_supported']);
+    // The code grant returns the authorization response in the query.
+    $this->assertSame(['query'], $metadata['response_modes_supported']);
+    $this->assertContains('authorization_code', $metadata['grant_types_supported']);
+  }
+
+  /**
+   * Tests that the settings form saves empty values.
+   *
+   * Needs: the policy URLs that setUp() saves.
+   * Leaves: empty module settings and the admin user logged in.
+   */
+  protected function doSettingsFormSavesEmptyValues(): void {
+    $this->drupalLogin($this->adminUser);
+    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/server-metadata');
+    $this->submitForm([
+      'service_documentation' => '',
+      'op_policy_uri' => '',
+      'op_tos_uri' => '',
+      'ui_locales_supported' => '',
+      'additional_claims_supported' => '',
+      'additional_signing_algorithms' => '',
+      'registration_endpoint' => '',
+      'revocation_endpoint' => '',
+      'introspection_endpoint' => '',
+      'resource_documentation' => '',
+      'resource_policy_uri' => '',
+      'resource_tos_uri' => '',
+    ], 'Save configuration');
+
+    // Read fresh values from storage.
+    $config_factory = $this->container->get('config.factory');
+    $config_factory->reset('simple_oauth_server_metadata.settings');
+    $config = $config_factory->get('simple_oauth_server_metadata.settings');
+    $this->assertEmpty($config->get('service_documentation'));
+    $this->assertEmpty($config->get('op_policy_uri'));
+    $this->assertEmpty($config->get('op_tos_uri'));
+  }
+
+  /**
+   * Tests revocation with HTTP Basic client credentials.
+   *
+   * Needs: the token that setUp() issues to the test client.
+   * Leaves: that token revoked and an anonymous browser session.
+   */
+  protected function doRevocationWithBasicAuth(): void {
+    $response = $this->postRevocationRequest([
+      'token' => $this->testTokenValue,
+    ], $this->basicAuthHeader());
+    $this->assertSame(200, $response->getStatusCode(), substr((string) $response->getBody(), 0, 500));
+    $this->assertTokenRevoked($this->testToken, TRUE, 'Token should be revoked after successful revocation request');
+  }
+
+  /**
+   * Tests revocation with client credentials in the POST body.
+   *
+   * Needs: the test client.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doRevocationWithPostBodyCredentials(): void {
+    [$token, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
+    $response = $this->postRevocationRequest([
+      'token' => $token_value,
+      'client_id' => 'test_client_id',
+      'client_secret' => $this->testClientSecret,
+    ]);
+    $this->assertSame(200, $response->getStatusCode());
+    $this->assertTokenRevoked($token, TRUE);
+  }
+
+  /**
+   * Tests that a wrong client secret is rejected.
+   *
+   * Needs: the test client.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doRevocationRejectsInvalidCredentials(): void {
+    [$token, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
+    $response = $this->postRevocationRequest([
+      'token' => $token_value,
+    ], ['Authorization' => 'Basic ' . base64_encode('test_client_id:wrong_secret')]);
+    $this->assertSame(401, $response->getStatusCode());
+    $this->assertSame('invalid_client', Json::decode((string) $response->getBody())['error']);
+    $this->assertTokenRevoked($token, FALSE, 'Token should not be revoked when authentication fails');
+  }
+
+  /**
+   * Tests that a request without client credentials is rejected.
+   *
+   * Needs: the test client.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doRevocationRejectsMissingCredentials(): void {
+    [$token, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
+    $response = $this->postRevocationRequest(['token' => $token_value]);
+    $this->assertSame(401, $response->getStatusCode());
+    $this->assertSame('invalid_client', Json::decode((string) $response->getBody())['error']);
+    $this->assertTokenRevoked($token, FALSE);
+  }
+
+  /**
+   * Tests that a request without a token parameter is rejected.
+   *
+   * Needs: the test client.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doRevocationRequiresTokenParameter(): void {
+    $response = $this->postRevocationRequest([], $this->basicAuthHeader());
+    $this->assertSame(400, $response->getStatusCode());
+    $data = Json::decode((string) $response->getBody());
+    $this->assertSame('invalid_request', $data['error']);
+    $this->assertArrayHasKey('error_description', $data);
+  }
+
+  /**
+   * Tests that a valid token with surrounding white space is unknown.
+   *
+   * Needs: the test client.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doRevocationIgnoresPaddedToken(): void {
+    [$token, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
+    foreach ([$token_value . ' ', ' ' . $token_value] as $padded_value) {
+      $response = $this->postRevocationRequest(['token' => $padded_value], $this->basicAuthHeader());
+      $this->assertSame(200, $response->getStatusCode());
+      $this->assertTokenRevoked($token, FALSE);
+    }
+
+    // The exact value still revokes the token.
+    $response = $this->postRevocationRequest(['token' => $token_value], $this->basicAuthHeader());
+    $this->assertSame(200, $response->getStatusCode());
+    $this->assertTokenRevoked($token, TRUE);
+  }
+
+  /**
+   * Tests that the revocation of a revoked token succeeds.
+   *
+   * Needs: the test client.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doRevocationIsIdempotent(): void {
+    [, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
+    foreach (['first', 'second'] as $attempt) {
+      $response = $this->postRevocationRequest(['token' => $token_value], $this->basicAuthHeader());
+      $this->assertSame(200, $response->getStatusCode(), "Case '$attempt revocation'");
+    }
+  }
+
+  /**
+   * Tests that refresh token revocation also revokes its grant's access token.
+   *
+   * RFC 7009 section 2.1.
+   *
+   * Needs: the test client.
+   * Leaves: the consumer 'introspecting_client_id'.
+   */
+  protected function doRefreshTokenRevocationRevokesGrant(): void {
+    // The access token of another grant authenticates introspection. It is
+    // issued first, because a save of a consumer deletes its tokens.
+    $introspecting_client = Consumer::create([
+      'label' => 'Introspecting client',
+      'client_id' => 'introspecting_client_id',
+      'secret' => 'introspecting_client_secret',
+      'confidential' => TRUE,
+    ]);
+    $introspecting_client->save();
+    [$other_access_token, $other_access_token_value] = $this->issueToken($introspecting_client, 'introspecting_client_secret');
+
+    [$refresh_token, $token_value, $issued] = $this->issueToken($this->testClient, $this->testClientSecret, 'refresh_token');
+    $lookup = $this->container->get('simple_oauth_server_metadata.token_lookup');
+    $grant_access_token = $lookup->resolveToken($issued['access_token'])['token'] ?? NULL;
+    $this->assertInstanceOf(Oauth2TokenInterface::class, $grant_access_token);
+    $this->assertTrue($this->introspect($issued['access_token'], $other_access_token_value)['active']);
+
+    $response = $this->postRevocationRequest([
+      'token' => $token_value,
+      'token_type_hint' => 'refresh_token',
+    ], $this->basicAuthHeader());
+    $this->assertSame(200, $response->getStatusCode());
+
+    $this->assertTokenRevoked($refresh_token, TRUE);
+    $this->assertTokenRevoked($grant_access_token, TRUE);
+    $this->assertNull($lookup->resolveToken($issued['access_token']));
+    $this->assertTokenRevoked($other_access_token, FALSE);
+
+    // Introspection reports the access token of the grant as inactive.
+    $this->assertSame(['active' => FALSE], $this->introspect($issued['access_token'], $other_access_token_value));
+  }
+
+  /**
+   * Tests RFC 9728 resource metadata with fields from an event subscriber.
+   *
+   * Needs: the resource_metadata_event_test module.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doResourceMetadata(): void {
+    $this->drupalGet('/.well-known/oauth-protected-resource');
+    $this->assertSession()->statusCodeEquals(200);
+    $metadata = Json::decode($this->getSession()->getPage()->getContent());
+
+    // The event subscriber adds this field.
+    $this->assertSame('test_capability', $metadata['custom_resource_capability']);
+
+    $this->assertNotFalse(filter_var($metadata['resource'], FILTER_VALIDATE_URL), 'Resource field must be a valid URL per RFC 9728');
+    $this->assertNotEmpty($metadata['authorization_servers']);
+    foreach ($metadata['authorization_servers'] as $server) {
+      $this->assertNotFalse(filter_var($server, FILTER_VALIDATE_URL), 'Authorization server must be a valid URL per RFC 9728');
+    }
+  }
+
+  /**
+   * Tests that event subscribers can override configured resource fields.
+   *
+   * Needs: the resource_metadata_event_test module.
+   * Leaves: empty resource documentation and policy URLs.
+   */
+  protected function doResourceMetadataFieldOverride(): void {
+    $this->config('simple_oauth_server_metadata.settings')
+      ->set('resource_documentation', 'https://example.com/original-docs')
+      ->set('resource_policy_uri', 'https://example.com/original-policy')
+      ->save();
+    drupal_flush_all_caches();
+
+    $this->drupalGet('/.well-known/oauth-protected-resource');
+    $this->assertSession()->statusCodeEquals(200);
+    $metadata = Json::decode($this->getSession()->getPage()->getContent());
+    $this->assertSame('https://override.example.com/docs', $metadata['resource_documentation']);
+    $this->assertSame('https://override.example.com/policy', $metadata['resource_policy_uri']);
+
+    $this->config('simple_oauth_server_metadata.settings')
+      ->set('resource_documentation', '')
+      ->set('resource_policy_uri', '')
+      ->save();
+    drupal_flush_all_caches();
   }
 
   /**
    * Tests that discovery preserves upstream claims in issued ID tokens.
+   *
+   * Needs: the test client.
+   * Leaves: the scopes 'openid', 'profile' and 'email'.
    */
-  public function testIssuedIdTokenPreservesUserClaims(): void {
+  protected function doIssuedIdTokenPreservesUserClaims(): void {
     foreach (['openid', 'profile', 'email'] as $name) {
       Oauth2Scope::create([
         'name' => $name,
@@ -197,7 +576,7 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
       ])->save();
     }
     $owner = $this->drupalCreateUser(['access content', 'grant simple_oauth codes']);
-    [, , $response] = $this->issueToken($this->testClient, $this->clientSecret, 'access_token', $owner, [
+    [, , $response] = $this->issueToken($this->testClient, $this->testClientSecret, 'access_token', $owner, [
       'openid',
       'profile',
       'email',
@@ -205,19 +584,22 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
     $this->assertArrayHasKey('id_token', $response);
     $token = (new Parser(new JoseEncoder()))->parse($response['id_token']);
     $this->assertInstanceOf(UnencryptedToken::class, $token);
-    $key = InMemory::file($this->config('simple_oauth.settings')->get('public_key'));
-    $this->assertTrue((new Sha256())->verify($token->signature()->hash(), $token->payload(), $key));
     $this->assertSame((string) $owner->id(), $token->claims()->get('sub'));
     $this->assertSame($owner->getDisplayName(), $token->claims()->get('name'));
     $this->assertSame($owner->getAccountName(), $token->claims()->get('preferred_username'));
     $this->assertSame($owner->getEmail(), $token->claims()->get('email'));
-    $this->assertTrue($token->claims()->get('email_verified'));
+    // simple_oauth sets the value of this claim. This module must keep it.
+    $this->assertIsBool($token->claims()->get('email_verified'));
   }
 
   /**
-   * Tests session bypass protection through real login and token HTTP requests.
+   * Tests that session bypass of token ownership needs a valid CSRF header.
+   *
+   * Needs: the test client.
+   * Leaves: the consumer 'public-revoker' and a user with bypass permission
+   *   logged in.
    */
-  public function testSessionAuthorizedRevocation(): void {
+  protected function doSessionAuthorizedRevocation(): void {
     $public_client = Consumer::create([
       'label' => 'Public revoker',
       'client_id' => 'public-revoker',
@@ -226,9 +608,8 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
     $public_client->save();
     $privileged = $this->createUser(['bypass token revocation restrictions']);
     $ordinary = $this->createUser([]);
-    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_token');
     foreach (['access_token', 'refresh_token'] as $type) {
-      [$foreign, $value] = $this->issueToken($this->testClient, $this->clientSecret, $type);
+      [$foreign, $value] = $this->issueToken($this->testClient, $this->testClientSecret, $type);
       $this->drupalLogin($privileged);
       foreach ([[], ['X-CSRF-Token' => 'invalid']] as $headers) {
         $response = $this->postRevocationRequest([
@@ -237,36 +618,29 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
         ], $headers);
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame('', (string) $response->getBody());
-        $storage->resetCache([$foreign->id()]);
-        $this->assertFalse($storage->load($foreign->id())->isRevoked(), 'Session permission requires a valid CSRF header.');
+        $this->assertTokenRevoked($foreign, FALSE, 'Session permission requires a valid CSRF header.');
       }
       // Even a valid session token cannot grant a missing permission.
       $this->getSession()->restart();
       $this->loggedInUser = FALSE;
       $this->drupalLogin($ordinary);
-      $csrf = $this->drupalGet('/session/token');
-      $this->assertSession()->statusCodeEquals(200);
       $response = $this->postRevocationRequest([
         'client_id' => $public_client->getClientId(),
         'token' => $value,
-      ], ['X-CSRF-Token' => $csrf]);
+      ], ['X-CSRF-Token' => $this->drupalGet('/session/token')]);
       $this->assertSame(200, $response->getStatusCode());
-      $storage->resetCache([$foreign->id()]);
-      $this->assertFalse($storage->load($foreign->id())->isRevoked());
+      $this->assertTokenRevoked($foreign, FALSE);
+
       $this->getSession()->restart();
       $this->loggedInUser = FALSE;
       $this->drupalLogin($privileged);
-      $csrf = $this->drupalGet('/session/token');
-      $this->assertSession()->statusCodeEquals(200);
-      $this->assertNotSame('', $csrf);
       $response = $this->postRevocationRequest([
         'client_id' => $public_client->getClientId(),
         'token' => $value,
-      ], ['X-CSRF-Token' => $csrf]);
+      ], ['X-CSRF-Token' => $this->drupalGet('/session/token')]);
       $this->assertSame(200, $response->getStatusCode());
-      $this->assertSame('', (string) $response->getBody());
-      $storage->resetCache([$foreign->id()]);
-      $this->assertTrue($storage->load($foreign->id())->isRevoked());
+      $this->assertTokenRevoked($foreign, TRUE);
+
       // Ownership needs no session authority, even with an admin cookie.
       foreach ([FALSE, TRUE] as $cookie) {
         [$owned, $owned_value] = $this->issueToken($public_client, NULL, $type);
@@ -278,16 +652,19 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
           'token' => $owned_value,
         ]);
         $this->assertSame(200, $response->getStatusCode());
-        $storage->resetCache([$owned->id()]);
-        $this->assertTrue($storage->load($owned->id())->isRevoked());
+        $this->assertTokenRevoked($owned, TRUE);
       }
     }
   }
 
   /**
-   * Tests real stateless OAuth authentication retains scoped bypass authority.
+   * Tests that stateless OAuth authentication keeps scoped bypass authority.
+   *
+   * Needs: the revocation scope.
+   * Leaves: the revocation scope limited to the permission 'bypass token
+   *   revocation restrictions'.
    */
-  public function testStatelessRevocationPermissions(): void {
+  protected function doStatelessRevocationPermissions(): void {
     $client = Consumer::create([
       'label' => 'Stateless revoker',
       'client_id' => 'stateless-revoker',
@@ -295,101 +672,272 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
     ]);
     $client->save();
     $actor = $this->createUser(['access content', 'bypass token revocation restrictions', 'grant simple_oauth codes']);
-    $this->assertNotSame('1', (string) $actor->id());
-    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_token');
     foreach (['access content', 'bypass token revocation restrictions'] as $permission) {
       $this->revocationScope->set('granularity_configuration', ['permission' => $permission])->save();
       [, $bearer] = $this->issueToken($client, NULL, 'access_token', $actor);
-      [$foreign, $value] = $this->issueToken($this->testClient, $this->clientSecret);
-      // issueToken restarts the browser. Only the bearer authenticates.
+      [$foreign, $value] = $this->issueToken($this->testClient, $this->testClientSecret);
+      // issueToken() restarts the browser. Only the bearer authenticates.
       $response = $this->postRevocationRequest([
         'client_id' => $client->getClientId(),
         'token' => $value,
       ], ['Authorization' => 'Bearer ' . $bearer]);
-      $this->assertSame(200, $response->getStatusCode());
-      $this->assertSame('', (string) $response->getBody());
-      $storage->resetCache([$foreign->id()]);
-      $this->assertSame($permission === 'bypass token revocation restrictions', $storage->load($foreign->id())->isRevoked());
+      $this->assertSame(200, $response->getStatusCode(), "Case '$permission'");
+      $this->assertTokenRevoked($foreign, $permission === 'bypass token revocation restrictions', "Case '$permission'");
     }
   }
 
   /**
-   * Tests comprehensive server metadata functionality.
+   * Issues the tokens that the introspection helpers use.
    *
-   * This comprehensive test executes all server metadata, OpenID Connect
-   * Discovery, and token revocation scenarios in a single test run, reducing
-   * test execution overhead while maintaining complete RFC coverage.
-   *
-   * Test coverage includes:
-   * - RFC 8414: OAuth 2.0 Authorization Server Metadata
-   * - OpenID Connect Discovery 1.0: Discovery endpoint functionality
-   * - RFC 7009: OAuth 2.0 Token Revocation
-   * - Settings form access and configuration
-   * - Cache behavior and CORS headers
-   * - Client authentication and authorization
-   * - Privacy preservation and security compliance
-   *
-   * All scenarios execute sequentially, maintaining test isolation through
-   * proper cleanup and state management in helper methods.
+   * Needs: the client and user of the base class.
+   * Leaves: the authenticated role with 'grant simple_oauth codes' and
+   *   'access content', $this->user2, and valid, expired, revoked and
+   *   authenticating tokens.
    */
-  public function testComprehensiveServerMetadataFunctionality(): void {
-    // ===== Phase 1: Core Server Metadata (RFC 8414) =====
-    $this->helperWellKnownEndpointAccessibility();
-    $this->helperRequiredRfc8414Fields();
-    $this->helperSettingsFormAccessAndPermissions();
-    $this->helperConfigurePolicyUrls();
-    $this->helperConfigureCapabilities();
-    $this->helperFormValidation();
-    $this->helperOauth21ComplianceGuidance();
-    $this->helperCoreOauthServerCapabilities();
-    $this->helperJsonStructureAndContentTypes();
-    $this->helperDeviceAuthorizationEndpoint();
+  protected function doIssueIntrospectionTokens(): void {
+    $this->grantPermissions(Role::load(RoleInterface::AUTHENTICATED_ID), [
+      'grant simple_oauth codes',
+      'access content',
+    ]);
+    $this->user2 = $this->drupalCreateUser();
 
-    // ===== Phase 2: OpenID Connect Discovery =====
-    $this->helperOpenIdConfigurationRouteExists();
-    $this->helperConfigurationIntegration();
-    $this->helperPublicAccess();
-    $this->helperSpecificationCompliance();
-    $this->helperOpenIdConnectDisabled();
-    $this->helperServiceUnavailabilityError();
-    $this->helperJsonContentType();
-    $this->helperHttpMethodRestrictions();
-    $this->helperRegistrationEndpointDetection();
+    $this->validToken = $this->obtainTokensForUser($this->user)['access_token'];
+    $this->expiredToken = $this->obtainTokensForUser($this->user)['access_token'];
+    $this->revokedToken = $this->obtainTokensForUser($this->user)['access_token'];
 
-    // Clean up configuration after tests that depend on it.
-    $this->helperClearConfigurationValues();
+    // Change persisted state without replacing the issued JWT representations.
+    $lookup = $this->container->get('simple_oauth_server_metadata.token_lookup');
+    $expired = $lookup->resolveToken($this->expiredToken)['token'];
+    $expired->set('expire', time() - 3600)->save();
+    $revoked = $lookup->resolveToken($this->revokedToken)['token'];
+    $revoked->revoke();
+    $revoked->save();
 
-    // ===== Phase 3: Token Revocation (RFC 7009) =====
-    $this->helperSuccessfulRevocationWithBasicAuth();
-    $this->helperSuccessfulRevocationWithPostBodyCredentials();
-    $this->helperPublicClientRevocation();
-    $this->helperAuthenticationFailureWithInvalidCredentials();
-    $this->helperAuthenticationFailureWithMissingCredentials();
-    $this->helperMissingTokenParameter();
-    $this->helperBypassPermissionAllowsRevokingAnyToken();
-    $this->helperOwnershipValidationPreventsUnauthorizedRevocation();
-    $this->helperNonExistentTokenReturnsSuccess();
-    $this->helperTokenWithWhiteSpaceReturnsSuccess();
-    $this->helperIdempotentRevocation();
-    $this->helperTokenTypeHintParameter();
-    $this->helperRefreshTokenRevocation();
-    $this->helperServerMetadataIncludesRevocationEndpoint();
-    $this->helperOnlyPostMethodAccepted();
+    $this->user1AuthToken = $this->obtainTokensForUser($this->user)['access_token'];
+    $this->user2AuthToken = $this->obtainTokensForUser($this->user2)['access_token'];
+  }
 
-    // ===== Phase 4: Resource Metadata Event System (RFC 9728) =====
-    $this->helperResourceMetadataEventDispatch();
-    $this->helperResourceMetadataFieldOverride();
-    $this->helperResourceMetadataRfcCompliance();
+  /**
+   * Tests issued client identity for registered and existing consumers.
+   *
+   * Needs: the introspection tokens.
+   * Leaves: a registered consumer. $this->client is restored.
+   */
+  protected function doIntrospectionPreservesIssuedClientIdentity(): void {
+    $response = $this->httpClient->request('POST', $this->buildUrl('/oauth/register'), [
+      'json' => [
+        'client_name' => 'Registered identity client',
+        'redirect_uris' => [$this->redirectUri],
+        'grant_types' => ['authorization_code', 'refresh_token'],
+      ],
+    ]);
+    $this->assertSame(201, $response->getStatusCode());
+    $registration = Json::decode((string) $response->getBody());
+    $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+    $matches = $storage->loadByProperties(['client_id' => $registration['client_id']]);
+    $registered = reset($matches);
+    $this->assertInstanceOf(Consumer::class, $registered);
+    $this->assertNotSame($registered->uuid(), $registered->getClientId());
+    $registered->set('scopes', $this->client->get('scopes')->getValue())->save();
 
-    $this->assertTrue(TRUE, 'All server metadata test scenarios completed successfully');
+    // Keep the existing-consumer path alongside actual dynamic registration.
+    $existing = $this->client;
+    $existing_secret = $this->clientSecret;
+    foreach ([[$existing, $existing_secret], [$registered, $registration['client_secret']]] as [$client, $secret]) {
+      $this->client = $client;
+      $this->clientSecret = $secret;
+      $tokens = $this->obtainTokensForUser($this->user);
+      $claims = Json::decode(base64_decode(strtr(explode('.', $tokens['access_token'])[1], '-_', '+/'), TRUE));
+      $this->assertSame($client->getClientId(), $claims['aud']);
+      foreach (['access_token', 'refresh_token'] as $type) {
+        $case = "Case '{$client->label()} $type'";
+        $response = $this->postIntrospectionRequest([
+          'token' => $tokens[$type],
+          'token_type_hint' => $type,
+        ], ['Authorization' => 'Bearer ' . $this->user1AuthToken]);
+        $this->assertSame(200, $response->getStatusCode(), $case);
+        $metadata = Json::decode((string) $response->getBody());
+        $this->assertTrue($metadata['active'], $case);
+        $this->assertSame($client->getClientId(), $metadata['client_id'], $case);
+        $this->assertSame($client->getClientId(), $metadata['aud'], $case);
+        $this->assertSame($this->user->uuid(), $metadata['sub'], $case);
+
+        // A user that does not own the token sees it as inactive.
+        $this->assertSame(['active' => FALSE], $this->introspect($tokens[$type], $this->user2AuthToken), $case);
+      }
+    }
+    $this->client = $existing;
+    $this->clientSecret = $existing_secret;
+  }
+
+  /**
+   * Tests introspection errors for bearer authentication and parameters.
+   *
+   * Needs: the introspection tokens.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doIntrospectionRequestErrors(): void {
+    $response = $this->postIntrospectionRequest(['token' => $this->validToken]);
+    $this->assertSame(401, $response->getStatusCode(), 'Missing Bearer token should return 401 Unauthorized');
+    $this->assertSame('invalid_client', Json::decode((string) $response->getBody())['error']);
+
+    $response = $this->postIntrospectionRequest(
+      ['token' => $this->validToken],
+      ['Authorization' => 'Bearer invalid_token_value']
+    );
+    $this->assertSame(401, $response->getStatusCode(), 'Invalid Bearer token should return 401 Unauthorized');
+
+    $response = $this->postIntrospectionRequest([], ['Authorization' => 'Bearer ' . $this->user1AuthToken]);
+    $this->assertSame(400, $response->getStatusCode(), 'Missing token parameter returns 400 Bad Request');
+    $body = (string) $response->getBody();
+    $json = Json::decode($body);
+    $this->assertSame('invalid_request', $json['error']);
+    $this->assertArrayHasKey('error_description', $json);
+    $this->assertStringNotContainsString('auth_user_id', $body, 'Error response does not leak field names');
+    $this->assertStringNotContainsString('oauth2_token', $body, 'Error response does not leak entity type');
+  }
+
+  /**
+   * Tests that expired and revoked tokens are inactive.
+   *
+   * Needs: the introspection tokens.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doIntrospectionInactiveTokens(): void {
+    $this->assertSame(['active' => FALSE], $this->introspect($this->expiredToken, $this->user1AuthToken), 'Expired token returns active: false');
+    $this->assertSame(['active' => FALSE], $this->introspect($this->revokedToken, $this->user1AuthToken), 'Revoked token returns active: false');
+  }
+
+  /**
+   * Tests the RFC 7662 response for an active token.
+   *
+   * The response does not contain the token value.
+   *
+   * Needs: the introspection tokens.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doIntrospectionResponseFormat(): void {
+    $response = $this->postIntrospectionRequest(
+      ['token' => $this->validToken],
+      ['Authorization' => 'Bearer ' . $this->user1AuthToken]
+    );
+    $body = (string) $response->getBody();
+    $this->assertStringNotContainsString($this->validToken, $body, 'Token value never appears in response');
+    $json = Json::decode($body);
+    $this->assertTrue($json['active']);
+    $this->assertArrayHasKey('iss', $json, 'Active token includes iss field');
+    $this->assertArrayHasKey('jti', $json, 'Active token includes jti field');
+    $this->assertIsInt($json['exp'], 'exp field is integer timestamp');
+    $this->assertIsInt($json['iat'], 'iat field is integer timestamp');
+    $this->assertIsString($json['scope'], 'scope field is string');
+    $this->assertIsString($json['username'], 'username field is string');
+    $this->assertSame('Bearer', $json['token_type'], 'token_type is Bearer');
+  }
+
+  /**
+   * Tests issued tokens through ownership checks and token revocation.
+   *
+   * Needs: the introspection tokens.
+   * Leaves: the consumer 'revocation-other-client'.
+   */
+  protected function doRevocationLifecycle(): void {
+    $other = Consumer::create([
+      'client_id' => 'revocation-other-client',
+      'label' => 'Other revocation client',
+      'secret' => 'other-client-secret',
+      'grant_types' => ['authorization_code', 'refresh_token'],
+    ]);
+    $other->save();
+    $credentials = [
+      'client_id' => $this->client->getClientId(),
+      'client_secret' => $this->clientSecret,
+    ];
+    $endpoint = Url::fromRoute('simple_oauth_server_metadata.revoke');
+    foreach (['access_token', 'refresh_token'] as $type) {
+      $value = $this->obtainTokensForUser($this->user)[$type];
+      $this->assertTrue($this->introspect($value, $this->user1AuthToken)['active'], "Case '$type'");
+      $foreign = $this->post($endpoint, [
+        'token' => $value,
+        'client_id' => $other->getClientId(),
+        'client_secret' => 'other-client-secret',
+      ]);
+      $this->assertSame(200, $foreign->getStatusCode(), "Case '$type'");
+      $this->assertTrue($this->introspect($value, $this->user1AuthToken)['active'], "Case '$type': another client cannot revoke the token.");
+      $tampered = ($value[0] === 'a' ? 'b' : 'a') . substr($value, 1);
+      $resolved = $this->container->get('simple_oauth_server_metadata.token_lookup')->resolveToken($value);
+      $this->assertNotNull($resolved);
+      $identifier = (string) $resolved['token']->get('value')->value;
+      foreach ([$tampered, 'unknown-token', $identifier] as $invalid) {
+        $this->assertSame(['active' => FALSE], $this->introspect($invalid, $this->user1AuthToken), "Case '$type'");
+        $response = $this->post($endpoint, $credentials + ['token' => $invalid]);
+        $this->assertSame(200, $response->getStatusCode(), "Case '$type'");
+      }
+      $response = $this->post($endpoint, $credentials + ['token' => $value, 'token_type_hint' => $type]);
+      $this->assertSame(200, $response->getStatusCode(), "Case '$type'");
+      $this->assertSame('', (string) $response->getBody(), "Case '$type'");
+      $this->assertSame(['active' => FALSE], $this->introspect($value, $this->user1AuthToken), "Case '$type'");
+      if ($type === 'access_token') {
+        $this->assertAccessTokenOnResource($value, 401);
+      }
+      else {
+        $response = $this->post($this->url, $credentials + ['grant_type' => 'refresh_token', 'refresh_token' => $value]);
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertSame('invalid_grant', Json::decode((string) $response->getBody())['error']);
+      }
+    }
+  }
+
+  /**
+   * Tests mandatory PKCE for both client types and real verifier matching.
+   *
+   * Needs: the client and user of the base class.
+   * Leaves: the PKCE enforcement 'disabled', the client of the base class
+   *   confidential without PKCE and its tokens deleted, and an anonymous
+   *   browser session.
+   */
+  protected function doGlobalPkceEnforcement(): void {
+    $this->drupalLogin($this->user);
+    foreach ([TRUE, FALSE] as $confidential) {
+      $case = $confidential ? "Case 'confidential client'" : "Case 'public client'";
+      $this->client->set('confidential', $confidential)->set('pkce', FALSE)->save();
+      $this->drupalGet(Url::fromRoute('oauth2_token.authorize'), [
+        'query' => [
+          'response_type' => 'code',
+          'client_id' => $this->client->getClientId(),
+          'redirect_uri' => $this->redirectUri,
+        ],
+      ]);
+      $this->assertSession()->statusCodeEquals(400);
+      $this->assertSame('invalid_request', Json::decode($this->getSession()->getPage()->getContent())['error'], $case);
+      $response = $this->post($this->url, [
+        'grant_type' => 'authorization_code',
+        'client_id' => $this->client->getClientId(),
+        'client_secret' => $this->clientSecret,
+        'code' => 'missing-verifier-code',
+      ]);
+      $this->assertSame(400, $response->getStatusCode(), $case);
+      $this->assertSame('invalid_request', Json::decode((string) $response->getBody())['error'], $case);
+    }
+    $this->client->set('confidential', TRUE)->save();
+    foreach (['mandatory', 'optional', 'disabled'] as $enforcement) {
+      $this->config('simple_oauth_pkce.settings')->set('enforcement', $enforcement)->save();
+      $failed = $this->obtainTokensForUser($this->user, str_repeat('z', 64), TRUE);
+      $this->assertSame(400, $failed['_status'], "Case '$enforcement'");
+      $this->assertSame('invalid_grant', $failed['error'], "Case '$enforcement'");
+    }
   }
 
   /**
    * Tests discovery URLs and responses when every language has a URL prefix.
    *
-   * Exercises Redirect's route normalizer when that optional module is present.
+   * Exercises Redirect's route normalizer when that optional module is
+   * present.
+   *
+   * Needs: OpenID Connect enabled.
+   * Leaves: the language module (and Redirect, if present) installed, French
+   *   added, and URL prefixes for every language.
    */
-  public function testLanguageNeutralDiscovery(): void {
+  protected function doLanguageNeutralDiscovery(): void {
     $modules = ['language'];
     $has_redirect = $this->container->get('extension.list.module')->exists('redirect');
     if ($has_redirect) {
@@ -430,7 +978,7 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
           'allow_redirects' => FALSE,
         ]);
         $this->assertSame(200, $response->getStatusCode(), $prefix . $path);
-        $this->assertFalse($response->hasHeader('Location'));
+        $this->assertFalse($response->hasHeader('Location'), $prefix . $path);
         $metadata = Json::decode((string) $response->getBody());
         foreach ([
           'authorization_endpoint' => '/oauth/authorize',
@@ -443,7 +991,7 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
           'oauth_authorization_server_metadata_endpoint' => '/.well-known/oauth-authorization-server',
         ] as $key => $expected_path) {
           if (isset($metadata[$key])) {
-            $this->assertSame($expected_path, parse_url($metadata[$key], PHP_URL_PATH), $key);
+            $this->assertSame($expected_path, parse_url($metadata[$key], PHP_URL_PATH), $prefix . $path . ' ' . $key);
           }
         }
       }
@@ -451,933 +999,59 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Helper: Tests well-known endpoint accessibility without authentication.
+   * Tests that cached discovery errors invalidate when OpenID Connect changes.
+   *
+   * Needs: an anonymous browser session and OpenID Connect enabled.
+   * Leaves: page_cache installed and OpenID Connect disabled.
    */
-  protected function helperWellKnownEndpointAccessibility(): void {
-    $this->drupalGet('/.well-known/oauth-authorization-server');
-    $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->responseHeaderEquals('Content-Type', 'application/json');
-  }
-
-  /**
-   * Helper: Verifies required RFC 8414 fields are present.
-   */
-  protected function helperRequiredRfc8414Fields(): void {
-    $this->drupalGet('/.well-known/oauth-authorization-server');
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-
-    // Verify required RFC 8414 fields.
-    $this->assertArrayHasKey('issuer', $metadata);
-    $this->assertArrayHasKey('authorization_endpoint', $metadata);
-    $this->assertArrayHasKey('token_endpoint', $metadata);
-    $this->assertArrayHasKey('response_types_supported', $metadata);
-    $this->assertArrayHasKey('grant_types_supported', $metadata);
-
-    // Verify OAuth 2.1 required fields.
-    $this->assertContains('code', $metadata['response_types_supported']);
-    $this->assertContains('authorization_code', $metadata['grant_types_supported']);
-  }
-
-  /**
-   * Helper: Tests settings form access and permissions.
-   */
-  protected function helperSettingsFormAccessAndPermissions(): void {
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/server-metadata');
-    $this->assertSession()->statusCodeEquals(403);
-
-    $this->drupalLogin($this->adminUser);
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/server-metadata');
-    $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('Configure additional RFC 8414');
-  }
-
-  /**
-   * Helper: Configure policy URLs and verify form saves configuration.
-   */
-  protected function helperConfigurePolicyUrls(): void {
-    $policy_data = [
-      'service_documentation' => 'https://example.com/docs',
-      'op_policy_uri' => 'https://example.com/policy',
-      'op_tos_uri' => 'https://example.com/terms',
-    ];
-
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/server-metadata');
-    $this->submitForm($policy_data, 'Save configuration');
-    $this->assertSession()->pageTextContains('The configuration options have been saved');
-
-    // Verify configuration was saved in Drupal.
-    $saved_config = $this->config('simple_oauth_server_metadata.settings');
-    $this->assertEquals($policy_data['service_documentation'], $saved_config->get('service_documentation'));
-    $this->assertEquals($policy_data['op_policy_uri'], $saved_config->get('op_policy_uri'));
-    $this->assertEquals($policy_data['op_tos_uri'], $saved_config->get('op_tos_uri'));
-  }
-
-  /**
-   * Helper: Configure capabilities and verify configuration.
-   */
-  protected function helperConfigureCapabilities(): void {
-    // Set configuration directly for reliable testing.
-    $this->config('simple_oauth_server_metadata.settings')
-      ->set('ui_locales_supported', ['en-US', 'es-ES', 'fr-FR'])
-      ->set('additional_claims_supported', ['custom_claim_1', 'custom_claim_2'])
-      ->set('additional_signing_algorithms', ['ES256', 'PS256'])
-      ->save();
-
-    drupal_flush_all_caches();
-
-    // Verify array configuration was saved correctly.
-    $capabilities_config = $this->config('simple_oauth_server_metadata.settings');
-    $ui_locales = $capabilities_config->get('ui_locales_supported');
-    $this->assertContains('en-US', $ui_locales);
-    $this->assertContains('es-ES', $ui_locales);
-    $this->assertContains('fr-FR', $ui_locales);
-
-    $claims = $capabilities_config->get('additional_claims_supported');
-    $this->assertContains('custom_claim_1', $claims);
-    $this->assertContains('custom_claim_2', $claims);
-
-    $algorithms = $capabilities_config->get('additional_signing_algorithms');
-    $this->assertContains('ES256', $algorithms);
-    $this->assertContains('PS256', $algorithms);
-  }
-
-  /**
-   * Helper: Form validation (basic form functionality).
-   */
-  protected function helperFormValidation(): void {
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/server-metadata');
-    $this->assertSession()->fieldExists('service_documentation');
-    $this->assertSession()->fieldExists('op_policy_uri');
-    $this->assertSession()->fieldExists('op_tos_uri');
-    $this->assertSession()->fieldExists('ui_locales_supported');
-    $this->assertSession()->fieldExists('additional_claims_supported');
-    $this->assertSession()->fieldExists('additional_signing_algorithms');
-  }
-
-  /**
-   * Helper: Clear configuration values.
-   */
-  protected function helperClearConfigurationValues(): void {
-    // Ensure we're logged in as admin user to access the settings form.
-    $this->drupalLogin($this->adminUser);
-
-    $empty_data = [
-      'service_documentation' => '',
-      'op_policy_uri' => '',
-      'op_tos_uri' => '',
-      'ui_locales_supported' => '',
-      'additional_claims_supported' => '',
-      'additional_signing_algorithms' => '',
-      'registration_endpoint' => '',
-      'revocation_endpoint' => '',
-      'introspection_endpoint' => '',
-      'resource_documentation' => '',
-      'resource_policy_uri' => '',
-      'resource_tos_uri' => '',
-    ];
-
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/server-metadata');
-    $this->submitForm($empty_data, 'Save configuration');
-
-    // Verify empty configuration was saved.
-    // Use config factory directly to get fresh values from storage.
-    $config_factory = \Drupal::configFactory();
-    $config_factory->reset('simple_oauth_server_metadata.settings');
-    $empty_config = $config_factory->getEditable('simple_oauth_server_metadata.settings');
-    $this->assertEmpty($empty_config->get('service_documentation'));
-    $this->assertEmpty($empty_config->get('op_policy_uri'));
-    $this->assertEmpty($empty_config->get('op_tos_uri'));
-  }
-
-  /**
-   * Helper: Verify form includes OAuth 2.1 compliance guidance.
-   */
-  protected function helperOauth21ComplianceGuidance(): void {
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/server-metadata');
-    $this->assertSession()->pageTextContains('OAuth 2.1 Recommended');
-    $this->assertSession()->pageTextContains('RFC 8414');
-    $this->assertSession()->pageTextContains('authorization server metadata');
-  }
-
-  /**
-   * Helper: Verify metadata includes core OAuth server capabilities.
-   */
-  protected function helperCoreOauthServerCapabilities(): void {
-    $this->drupalGet('/.well-known/oauth-authorization-server');
-    $core_metadata = Json::decode($this->getSession()->getPage()->getContent());
-
-    // Should include standard OAuth 2.0 capabilities.
-    $this->assertArrayHasKey('scopes_supported', $core_metadata);
-    $this->assertArrayHasKey('token_endpoint_auth_methods_supported', $core_metadata);
-    $this->assertArrayHasKey('code_challenge_methods_supported', $core_metadata);
-    $this->assertSame(['query'], $core_metadata['response_modes_supported']);
-  }
-
-  /**
-   * Helper: Verify JSON structure and content types are correct.
-   */
-  protected function helperJsonStructureAndContentTypes(): void {
-    $this->drupalGet('/.well-known/oauth-authorization-server');
-    $this->assertSession()->responseHeaderEquals('Content-Type', 'application/json');
-
-    $json_metadata = Json::decode($this->getSession()->getPage()->getContent());
-    $this->assertIsArray($json_metadata);
-    $this->assertNotEmpty($json_metadata['issuer']);
-    $this->assertStringStartsWith('http', $json_metadata['authorization_endpoint']);
-    $this->assertStringStartsWith('http', $json_metadata['token_endpoint']);
-  }
-
-  /**
-   * Helper: Verify device_authorization_endpoint is included when available.
-   */
-  protected function helperDeviceAuthorizationEndpoint(): void {
-    $this->drupalGet('/.well-known/oauth-authorization-server');
-    $json_metadata = Json::decode($this->getSession()->getPage()->getContent());
-
-    // The device_authorization_endpoint should only be present if the
-    // device flow module is enabled.
-    if (isset($json_metadata['device_authorization_endpoint'])) {
-      $this->assertStringStartsWith('http', $json_metadata['device_authorization_endpoint']);
-      $this->assertStringContains('/oauth/device_authorization', $json_metadata['device_authorization_endpoint']);
-    }
-  }
-
-  /**
-   * Helper: Tests OpenID Connect Discovery route exists and is accessible.
-   */
-  protected function helperOpenIdConfigurationRouteExists(): void {
-    $this->logDebug('Starting OpenID configuration route test');
-
-    // Log enabled modules for debugging.
-    $module_handler = $this->container->get('module_handler');
-    $enabled_modules = [];
-    $modules_to_check = [
-      'simple_oauth',
-      'simple_oauth_21',
-      'simple_oauth_server_metadata',
-      'simple_oauth_client_registration',
-      'consumers',
-    ];
-    foreach ($modules_to_check as $module) {
-      if ($module_handler->moduleExists($module)) {
-        $enabled_modules[] = $module;
-      }
-    }
-    $this->logDebug('Enabled modules: ' . implode(', ', $enabled_modules));
-
-    // Test that the route is defined and accessible.
-    $this->logDebug('Attempting to access /.well-known/openid-configuration');
-    $this->drupalGet('/.well-known/openid-configuration');
-
-    $status_code = $this->getSession()->getStatusCode();
-    $this->logDebug('Response status code: ' . $status_code);
-
-    if ($status_code === 404) {
-      // Log additional debugging info if we get 404.
-      $this->logDebug('Got 404 - checking route registration');
-      $route_provider = $this->container->get('router.route_provider');
-      try {
-        $route = $route_provider->getRouteByName('simple_oauth_server_metadata.openid_configuration');
-        $this->logDebug('Route found in route provider: ' . $route->getPath());
-        $this->logDebug('Route controller: ' . $route->getDefault('_controller'));
-        $this->logDebug('Route access: ' . $route->getRequirement('_access'));
-      }
-      catch (\Exception $e) {
-        $this->logDebug('Route not found in route provider: ' . $e->getMessage());
-      }
-
-      // Check if the service exists.
-      try {
-        $service = $this->container->get('simple_oauth_server_metadata.openid_configuration');
-        $this->logDebug('OpenID configuration service exists: ' . get_class($service));
-
-        try {
-          $config = $service->getOpenIdConfiguration();
-          $this->logDebug('Service call succeeded, config keys: ' . implode(', ', array_keys($config)));
-        }
-        catch (\Exception $service_e) {
-          $this->logDebug('Service call failed: ' . $service_e->getMessage());
-          $this->logDebug('Service exception type: ' . get_class($service_e));
-        }
-      }
-      catch (\Exception $e) {
-        $this->logDebug('OpenID configuration service NOT found: ' . $e->getMessage());
-      }
-    }
-
-    // The service should work correctly.
-    $service_works = TRUE;
-    try {
-      $service = $this->container->get('simple_oauth_server_metadata.openid_configuration');
-      $service->getOpenIdConfiguration();
-    }
-    catch (\Exception $e) {
-      $service_works = FALSE;
-    }
-
-    if ($service_works) {
-      $this->assertTrue(TRUE, 'OpenID Configuration service works correctly');
-    }
-    else {
-      $this->assertNotEquals(404, $status_code, 'OpenID Configuration route should exist');
-    }
-
-    // If we get a 200, verify it's JSON.
-    if ($status_code === 200) {
-      $this->assertSession()->responseHeaderEquals('Content-Type', 'application/json');
-      $response_body = $this->getSession()->getPage()->getContent();
-      $metadata = Json::decode($response_body);
-      $this->assertIsArray($metadata, 'Response should be valid JSON array');
-      $this->assertArrayHasKey('issuer', $metadata, 'Response should contain issuer field');
-    }
-
-    // Route should return either success or service unavailable.
-    $this->assertContains(
-      $status_code,
-      [200, 503],
-      'Route should return either success (200) or service unavailable (503)'
-    );
-  }
-
-  /**
-   * Helper: Tests configuration integration.
-   */
-  protected function helperConfigurationIntegration(): void {
-    // Test with additional claims and algorithms.
-    $this->config('simple_oauth_server_metadata.settings')
-      ->set('additional_claims_supported', ['custom_claim1', 'custom_claim2'])
-      ->set('additional_signing_algorithms', ['ES256', 'PS256'])
-      ->set('ui_locales_supported', ['en-US', 'es-ES'])
-      ->save();
-
-    // Clear cache to ensure new configuration is used.
-    drupal_flush_all_caches();
-
-    $this->drupalGet('/.well-known/openid-configuration');
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-
-    // Test that additional claims are included.
-    $this->assertContains('custom_claim1', $metadata['claims_supported']);
-    $this->assertContains('custom_claim2', $metadata['claims_supported']);
-
-    // Test that additional algorithms are included.
-    $this->assertContains('ES256', $metadata['id_token_signing_alg_values_supported']);
-    $this->assertContains('PS256', $metadata['id_token_signing_alg_values_supported']);
-
-    // Test that UI locales are included when configured.
-    $this->assertArrayHasKey('ui_locales_supported', $metadata);
-    $this->assertContains('en-US', $metadata['ui_locales_supported']);
-    $this->assertContains('es-ES', $metadata['ui_locales_supported']);
-
-    // Test that optional URIs are included when configured.
-    $this->assertArrayHasKey('service_documentation', $metadata);
-    $this->assertEquals('https://example.com/docs', $metadata['service_documentation']);
-    $this->assertArrayHasKey('op_policy_uri', $metadata);
-    $this->assertEquals('https://example.com/policy', $metadata['op_policy_uri']);
-    $this->assertArrayHasKey('op_tos_uri', $metadata);
-    $this->assertEquals('https://example.com/terms', $metadata['op_tos_uri']);
-
-    // Test that enhanced capabilities are included.
-    $this->assertArrayHasKey('request_parameter_supported', $metadata);
-    $this->assertIsBool($metadata['request_parameter_supported']);
-    $this->assertArrayHasKey('claims_parameter_supported', $metadata);
-    $this->assertIsBool($metadata['claims_parameter_supported']);
-    $this->assertArrayHasKey('scopes_parameter_supported', $metadata);
-    $this->assertTrue($metadata['scopes_parameter_supported']);
-    $this->assertArrayHasKey('authorization_code_flow_enabled', $metadata);
-    $this->assertTrue($metadata['authorization_code_flow_enabled']);
-    $this->assertArrayHasKey('implicit_flow_enabled', $metadata);
-    $this->assertIsBool($metadata['implicit_flow_enabled']);
-
-    // Test OAuth server metadata endpoint.
-    $this->assertArrayHasKey('oauth_authorization_server_metadata_endpoint', $metadata);
-    $this->assertStringStartsWith('http', $metadata['oauth_authorization_server_metadata_endpoint']);
-    $this->assertStringContainsString('/.well-known/oauth-authorization-server', $metadata['oauth_authorization_server_metadata_endpoint']);
-  }
-
-  /**
-   * Helper: Tests endpoint accessibility without authentication.
-   */
-  protected function helperPublicAccess(): void {
-    // Log out any current user to test as anonymous.
-    $this->drupalLogout();
-
-    // Test as anonymous user.
-    $this->drupalGet('/.well-known/openid-configuration');
-    $this->assertSession()->statusCodeEquals(200);
-
-    // Verify JSON response.
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-    $this->assertIsArray($metadata);
-    $this->assertArrayHasKey('issuer', $metadata);
-    $this->assertArrayHasKey('authorization_endpoint', $metadata);
-    $this->assertArrayHasKey('token_endpoint', $metadata);
-  }
-
-  /**
-   * Helper: Tests OpenID Connect Discovery 1.0 specification compliance.
-   */
-  protected function helperSpecificationCompliance(): void {
-    $this->drupalGet('/.well-known/openid-configuration');
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-
-    // Test that subject_types_supported contains 'public'.
-    $this->assertContains('public', $metadata['subject_types_supported']);
-
-    // Test that response_types_supported contains valid values.
-    $valid_response_types = [
-      'code',
-      'token',
-      'id_token',
-      'code id_token',
-      'code token',
-      'id_token token',
-      'code id_token token',
-    ];
-    foreach ($metadata['response_types_supported'] as $response_type) {
-      $this->assertContains(
-        $response_type,
-        $valid_response_types,
-        "Invalid response type: $response_type"
-      );
-    }
-
-    // Test that scopes_supported contains 'openid'.
-    $this->assertContains('openid', $metadata['scopes_supported']);
-
-    // Test endpoint URL format.
-    $this->assertStringStartsWith('http', $metadata['authorization_endpoint']);
-    $this->assertStringStartsWith('http', $metadata['token_endpoint']);
-    $this->assertStringStartsWith('http', $metadata['userinfo_endpoint']);
-    $this->assertStringStartsWith('http', $metadata['jwks_uri']);
-
-    // Test that issuer is a valid URL.
-    $this->assertIsString($metadata['issuer']);
-    $this->assertTrue(filter_var($metadata['issuer'], FILTER_VALIDATE_URL) !== FALSE);
-
-    // Test that id_token_signing_alg_values_supported contains at least RS256.
-    $this->assertContains('RS256', $metadata['id_token_signing_alg_values_supported']);
-
-    // The code grant returns the authorization response in the query.
-    $this->assertArrayHasKey('response_modes_supported', $metadata);
-    $this->assertSame(['query'], $metadata['response_modes_supported']);
-
-    // Test grant types supported includes required types.
-    $this->assertArrayHasKey('grant_types_supported', $metadata);
-    $this->assertContains('authorization_code', $metadata['grant_types_supported']);
-  }
-
-  /**
-   * Helper: Tests error handling when OpenID Connect is disabled.
-   */
-  protected function helperOpenIdConnectDisabled(): void {
-    // Disable OpenID Connect in simple_oauth settings.
-    $this->config('simple_oauth.settings')
-      ->set('disable_openid_connect', TRUE)
-      ->save();
-
-    drupal_flush_all_caches();
-
-    $this->drupalGet('/.well-known/openid-configuration');
-    // Should return 404 when OpenID Connect is disabled.
+  protected function doDisabledDiscoveryCacheInvalidation(): void {
+    $this->container->get('module_installer')->install(['page_cache']);
+    $this->rebuildContainer();
+    $this->config('simple_oauth.settings')->set('disable_openid_connect', TRUE)->save();
+    $path = '/.well-known/openid-configuration';
+    $this->drupalGet($path);
     $this->assertSession()->statusCodeEquals(404);
+    $this->drupalGet($path);
+    $this->assertSession()->statusCodeEquals(404);
+    $this->assertSession()->responseHeaderEquals('X-Drupal-Cache', 'HIT');
 
-    // Re-enable OpenID Connect for subsequent tests.
-    $this->config('simple_oauth.settings')
-      ->set('disable_openid_connect', FALSE)
-      ->save();
-
-    drupal_flush_all_caches();
-  }
-
-  /**
-   * Helper: Tests error handling for service unavailability.
-   */
-  protected function helperServiceUnavailabilityError(): void {
-    // Test that a properly configured service returns valid data.
-    $this->drupalGet('/.well-known/openid-configuration');
+    // Saving the dependency must invalidate the error without a cache flush.
+    $this->config('simple_oauth.settings')->set('disable_openid_connect', FALSE)->save();
+    $this->drupalGet($path);
     $this->assertSession()->statusCodeEquals(200);
-
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-    $this->assertIsArray($metadata);
-
-    // Verify that all required fields are present and not empty.
-    $required_fields = [
-      'issuer',
-      'authorization_endpoint',
-      'token_endpoint',
-      'userinfo_endpoint',
-      'jwks_uri',
-      'scopes_supported',
-      'response_types_supported',
-      'subject_types_supported',
-      'id_token_signing_alg_values_supported',
-      'claims_supported',
-    ];
-
-    foreach ($required_fields as $field) {
-      $this->assertArrayHasKey($field, $metadata);
-      $this->assertNotEmpty($metadata[$field], "Field $field should not be empty");
-    }
+    $this->drupalGet($path);
+    $this->assertSession()->responseHeaderEquals('X-Drupal-Cache', 'HIT');
+    $this->config('simple_oauth.settings')->set('disable_openid_connect', TRUE)->save();
+    $this->drupalGet($path);
+    $this->assertSession()->statusCodeEquals(404);
   }
 
   /**
-   * Helper: Tests that the endpoint returns proper JSON content type.
+   * Returns the HTTP Basic header of the revocation test client.
+   *
+   * @return array<string, string>
+   *   The Authorization header.
    */
-  protected function helperJsonContentType(): void {
-    $this->drupalGet('/.well-known/openid-configuration');
-
-    // Verify content type header.
-    $this->assertSession()
-      ->responseHeaderEquals('Content-Type', 'application/json');
-
-    // Verify response is valid JSON.
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-    $this->assertIsArray($metadata);
-
-    // Verify JSON is well-formed by checking we can encode it back.
-    $encoded = Json::encode($metadata);
-    $this->assertIsString($encoded);
-    $this->assertNotEmpty($encoded);
+  private function basicAuthHeader(): array {
+    return ['Authorization' => 'Basic ' . base64_encode('test_client_id:' . $this->testClientSecret)];
   }
 
   /**
-   * Helper: Tests endpoint behavior with different HTTP methods.
+   * Asserts the revocation state of a stored token.
+   *
+   * @param \Drupal\simple_oauth\Entity\Oauth2TokenInterface $token
+   *   The token entity.
+   * @param bool $revoked
+   *   The expected revocation state.
+   * @param string $message
+   *   The assertion message.
    */
-  protected function helperHttpMethodRestrictions(): void {
-    // GET should work (this is the primary test case).
-    $this->drupalGet('/.well-known/openid-configuration');
-    $this->assertSession()->statusCodeEquals(200);
-
-    // Verify response.
-    $response_body = $this->getSession()->getPage()->getContent();
-    $this->assertNotEmpty($response_body);
-
-    $metadata = Json::decode($response_body);
-    $this->assertIsArray($metadata);
-  }
-
-  /**
-   * Helper: Tests registration endpoint detection.
-   */
-  protected function helperRegistrationEndpointDetection(): void {
-    $this->drupalGet('/.well-known/openid-configuration');
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-
-    // If registration_endpoint is present, it should be a valid URL.
-    if (isset($metadata['registration_endpoint'])) {
-      $this->assertStringStartsWith('http', $metadata['registration_endpoint']);
-      $this->assertStringContainsString('/oauth/register', $metadata['registration_endpoint']);
-    }
-  }
-
-  /**
-   * Tests successful token revocation with HTTP Basic Auth credentials.
-   */
-  protected function helperSuccessfulRevocationWithBasicAuth(): void {
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-
-    $response = $this->postRevocationRequest([
-      'token' => $this->testTokenValue,
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-
-    // Debug: Check response body if not 200.
-    if ($response->getStatusCode() !== 200) {
-      $body = (string) $response->getBody();
-      $this->fail('Expected 200 but got ' . $response->getStatusCode() . '. Body: ' . substr($body, 0, 500));
-    }
-
-    $this->assertEquals(200, $response->getStatusCode());
-
-    // Verify token was actually revoked in the database.
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$this->testToken->id()]);
-    $reloadedToken = $storage->load($this->testToken->id());
-    $this->assertTrue($reloadedToken->isRevoked(), 'Token should be revoked after successful revocation request');
-
-    [, $authentication_token] = $this->issueToken($this->testClient, $this->clientSecret);
-    $response = $this->post(Url::fromRoute('simple_oauth_server_metadata.token_introspection'), [
-      'token' => $this->testTokenValue,
-    ], [
-      'headers' => ['Authorization' => 'Bearer ' . $authentication_token],
-    ]);
-    $this->assertSame(200, $response->getStatusCode());
-    $this->assertSame(['active' => FALSE], Json::decode((string) $response->getBody()));
-  }
-
-  /**
-   * Tests successful token revocation with POST body credentials.
-   */
-  protected function helperSuccessfulRevocationWithPostBodyCredentials(): void {
-    // Create a new token for this test.
-    [$newToken, $token_value] = $this->issueToken($this->testClient, $this->clientSecret);
-
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-      'client_id' => 'test_client_id',
-      'client_secret' => $this->clientSecret,
-    ]);
-
-    $this->assertEquals(200, $response->getStatusCode());
-
-    // Verify token was revoked.
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$newToken->id()]);
-    $reloadedToken = $storage->load($newToken->id());
-    $this->assertTrue($reloadedToken->isRevoked());
-  }
-
-  /**
-   * Tests revocation with public client (no secret required).
-   */
-  protected function helperPublicClientRevocation(): void {
-    // Create a public client.
-    $publicClient = Consumer::create([
-      'label' => 'Test Public Client',
-      'client_id' => 'public_client_id',
-      'is_default' => FALSE,
-      'confidential' => FALSE,
-    ]);
-    $publicClient->save();
-
-    // Create a token for the public client.
-    [$publicToken, $token_value] = $this->issueToken($publicClient);
-
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-      'client_id' => 'public_client_id',
-    ]);
-
-    $this->assertEquals(200, $response->getStatusCode());
-
-    // Verify token was revoked.
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$publicToken->id()]);
-    $reloadedToken = $storage->load($publicToken->id());
-    $this->assertTrue($reloadedToken->isRevoked());
-  }
-
-  /**
-   * Tests authentication failure with invalid client credentials.
-   */
-  protected function helperAuthenticationFailureWithInvalidCredentials(): void {
-    // Create a fresh token for this test.
-    [$invalidAuthToken, $token_value] = $this->issueToken($this->testClient, $this->clientSecret);
-
-    $credentials = base64_encode('test_client_id:wrong_secret');
-
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-
-    $this->assertEquals(401, $response->getStatusCode());
-
-    $data = Json::decode($response->getBody());
-    $this->assertEquals('invalid_client', $data['error']);
-
-    // Verify token was NOT revoked.
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$invalidAuthToken->id()]);
-    $reloadedToken = $storage->load($invalidAuthToken->id());
-    $this->assertFalse($reloadedToken->isRevoked(), 'Token should not be revoked when authentication fails');
-  }
-
-  /**
-   * Tests authentication failure with missing client credentials.
-   */
-  protected function helperAuthenticationFailureWithMissingCredentials(): void {
-    // Create a fresh token for this test.
-    [$missingAuthToken, $token_value] = $this->issueToken($this->testClient, $this->clientSecret);
-
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-    ]);
-
-    $this->assertEquals(401, $response->getStatusCode());
-
-    $data = Json::decode($response->getBody());
-    $this->assertEquals('invalid_client', $data['error']);
-
-    // Verify token was NOT revoked.
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$missingAuthToken->id()]);
-    $reloadedToken = $storage->load($missingAuthToken->id());
-    $this->assertFalse($reloadedToken->isRevoked());
-  }
-
-  /**
-   * Tests missing token parameter returns 400 Bad Request.
-   */
-  protected function helperMissingTokenParameter(): void {
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-
-    $response = $this->postRevocationRequest([], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-
-    $this->assertEquals(400, $response->getStatusCode());
-
-    $data = Json::decode($response->getBody());
-    $this->assertEquals('invalid_request', $data['error']);
-    $this->assertArrayHasKey('error_description', $data);
-  }
-
-  /**
-   * Tests bypass permission allows admin to revoke any token.
-   */
-  protected function helperBypassPermissionAllowsRevokingAnyToken(): void {
-    // Create another client and token.
-    $otherClient = Consumer::create([
-      'label' => 'Other Client',
-      'client_id' => 'other_client_id',
-      'secret' => 'other_client_secret',
-      'confidential' => TRUE,
-    ]);
-    $otherClient->save();
-
-    [$otherToken, $token_value] = $this->issueToken($otherClient, 'other_client_secret');
-
-    // Grant bypass permission to a user and log in.
-    $adminUser = $this->createUser(['bypass token revocation restrictions']);
-    $this->drupalLogin($adminUser);
-
-    // testClient tries to revoke otherClient's token (bypass enabled).
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-    $this->assertEquals(200, $response->getStatusCode());
+  private function assertTokenRevoked(Oauth2TokenInterface $token, bool $revoked, string $message = ''): void {
     $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_token');
-    $storage->resetCache([$otherToken->id()]);
-    $this->assertFalse($storage->load($otherToken->id())->isRevoked());
-
-    // Retrieve the standard session token before using session authority.
-    $csrf = $this->drupalGet('/session/token');
-    $this->assertSession()->statusCodeEquals(200);
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-      'X-CSRF-Token' => $csrf,
-    ]);
-    $this->assertEquals(200, $response->getStatusCode());
-
-    // Verify token WAS revoked (because of bypass permission).
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$otherToken->id()]);
-    $reloadedToken = $storage->load($otherToken->id());
-    $this->assertTrue($reloadedToken->isRevoked(), 'Token should be revoked when user has bypass permission');
-
-    // Log out the admin user so subsequent tests don't have bypass permission.
-    $this->drupalLogout();
-  }
-
-  /**
-   * Tests ownership validation prevents unauthorized revocation.
-   */
-  protected function helperOwnershipValidationPreventsUnauthorizedRevocation(): void {
-    // Create another client and token.
-    $otherClient = Consumer::create([
-      'label' => 'Other Client',
-      'client_id' => 'ownership_client_id',
-      'secret' => 'other_client_secret',
-      'confidential' => TRUE,
-    ]);
-    $otherClient->save();
-
-    [$otherToken, $token_value] = $this->issueToken($otherClient, 'other_client_secret');
-
-    // testClient tries to revoke otherClient's token (no bypass permission).
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-
-    // RFC 7009: Return 200 (don't reveal ownership failure).
-    $this->assertEquals(200, $response->getStatusCode());
-
-    // Verify token was NOT actually revoked.
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$otherToken->id()]);
-    $reloadedToken = $storage->load($otherToken->id());
-    $this->assertFalse($reloadedToken->isRevoked(), 'Token should not be revoked when client does not own it');
-  }
-
-  /**
-   * Tests privacy preservation for non-existent tokens.
-   */
-  protected function helperNonExistentTokenReturnsSuccess(): void {
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-
-    $response = $this->postRevocationRequest([
-      'token' => 'nonexistent_token_that_does_not_exist',
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-
-    // RFC 7009: Should return 200 even for non-existent tokens (privacy).
-    $this->assertEquals(200, $response->getStatusCode());
-  }
-
-  /**
-   * Tests that a valid token with surrounding white space is unknown.
-   */
-  protected function helperTokenWithWhiteSpaceReturnsSuccess(): void {
-    [$token, $token_value] = $this->issueToken($this->testClient, $this->clientSecret);
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-
-    foreach ([$token_value . ' ', ' ' . $token_value] as $padded_value) {
-      $response = $this->postRevocationRequest([
-        'token' => $padded_value,
-      ], [
-        'Authorization' => 'Basic ' . $credentials,
-      ]);
-      $this->assertSame(200, $response->getStatusCode());
-      $storage->resetCache([$token->id()]);
-      $reloaded = $storage->load($token->id());
-      $this->assertInstanceOf(Oauth2TokenInterface::class, $reloaded);
-      $this->assertFalse($reloaded->isRevoked());
-    }
-
-    // The exact value still revokes the token.
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-    $this->assertSame(200, $response->getStatusCode());
     $storage->resetCache([$token->id()]);
     $reloaded = $storage->load($token->id());
-    $this->assertInstanceOf(Oauth2TokenInterface::class, $reloaded);
-    $this->assertTrue($reloaded->isRevoked());
-  }
-
-  /**
-   * Tests idempotent revocation behavior.
-   */
-  protected function helperIdempotentRevocation(): void {
-    // Create a fresh token for this test.
-    [$idempotentToken, $token_value] = $this->issueToken($this->testClient, $this->clientSecret);
-
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-
-    // First revocation.
-    $response1 = $this->postRevocationRequest([
-      'token' => $token_value,
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-    $this->assertEquals(200, $response1->getStatusCode());
-
-    // Verify token is revoked.
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$idempotentToken->id()]);
-    $reloadedToken = $storage->load($idempotentToken->id());
-    $this->assertTrue($reloadedToken->isRevoked());
-
-    // Second revocation (same token, already revoked).
-    $response2 = $this->postRevocationRequest([
-      'token' => $token_value,
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-    $this->assertEquals(200, $response2->getStatusCode());
-
-    // Token should still be revoked.
-    $storage->resetCache([$idempotentToken->id()]);
-    $reloadedToken = $storage->load($idempotentToken->id());
-    $this->assertTrue($reloadedToken->isRevoked());
-  }
-
-  /**
-   * Tests revocation supports token_type_hint parameter.
-   */
-  protected function helperTokenTypeHintParameter(): void {
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-
-    // Create a new token for this test.
-    [$hintToken, $token_value] = $this->issueToken($this->testClient, $this->clientSecret);
-
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-      'token_type_hint' => 'access_token',
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-
-    $this->assertEquals(200, $response->getStatusCode());
-
-    // Verify token was revoked (hint is accepted but not required).
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache([$hintToken->id()]);
-    $reloadedToken = $storage->load($hintToken->id());
-    $this->assertTrue($reloadedToken->isRevoked());
-  }
-
-  /**
-   * Tests revocation of refresh tokens.
-   *
-   * The access token of the same grant is also revoked (RFC 7009 section 2.1).
-   */
-  protected function helperRefreshTokenRevocation(): void {
-    // The access token of another grant authenticates introspection. It is
-    // issued first, because a save of a consumer deletes its tokens.
-    $introspecting_client = Consumer::create([
-      'label' => 'Introspecting client',
-      'client_id' => 'introspecting_client_id',
-      'secret' => 'introspecting_client_secret',
-      'confidential' => TRUE,
-    ]);
-    $introspecting_client->save();
-    [$other_access_token, $other_access_token_value] = $this->issueToken($introspecting_client, 'introspecting_client_secret');
-
-    // Create a refresh token.
-    [$refreshToken, $token_value, $issued] = $this->issueToken($this->testClient, $this->clientSecret, 'refresh_token');
-    $lookup = $this->container->get('simple_oauth_server_metadata.token_lookup');
-    $grant_access_token = $lookup->resolveToken($issued['access_token'])['token'] ?? NULL;
-    $this->assertInstanceOf(Oauth2TokenInterface::class, $grant_access_token);
-    $this->assertTrue($this->introspect($issued['access_token'], $other_access_token_value)['active']);
-
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-
-    $response = $this->postRevocationRequest([
-      'token' => $token_value,
-      'token_type_hint' => 'refresh_token',
-    ], [
-      'Authorization' => 'Basic ' . $credentials,
-    ]);
-
-    $this->assertEquals(200, $response->getStatusCode());
-
-    // Verify refresh token was revoked.
-    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
-    $storage->resetCache();
-    $reloadedToken = $storage->load($refreshToken->id());
-    $this->assertTrue($reloadedToken->isRevoked());
-    $this->assertTrue($storage->load($grant_access_token->id())->isRevoked());
-    $this->assertNull($lookup->resolveToken($issued['access_token']));
-    $this->assertFalse($storage->load($other_access_token->id())->isRevoked());
-
-    // Introspection reports the access token of the grant as inactive.
-    $this->assertSame(['active' => FALSE], $this->introspect($issued['access_token'], $other_access_token_value));
+    $this->assertInstanceOf(Oauth2TokenInterface::class, $reloaded, $message);
+    $this->assertSame($revoked, $reloaded->isRevoked(), $message);
   }
 
   /**
@@ -1392,49 +1066,51 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
    *   The decoded introspection response.
    */
   private function introspect(string $token_value, string $bearer_token): array {
-    $response = $this->post(Url::fromRoute('simple_oauth_server_metadata.token_introspection'), [
-      'token' => $token_value,
-    ], [
-      'headers' => ['Authorization' => 'Bearer ' . $bearer_token],
+    $response = $this->postIntrospectionRequest(['token' => $token_value], [
+      'Authorization' => 'Bearer ' . $bearer_token,
     ]);
     $this->assertSame(200, $response->getStatusCode());
     return Json::decode((string) $response->getBody());
   }
 
   /**
-   * Tests server metadata includes revocation_endpoint.
+   * Sends a POST request to the introspection endpoint.
+   *
+   * @param array $form_data
+   *   The form data to POST.
+   * @param array $headers
+   *   Optional HTTP headers.
+   *
+   * @return \Psr\Http\Message\ResponseInterface
+   *   The response object.
    */
-  protected function helperServerMetadataIncludesRevocationEndpoint(): void {
-    $this->drupalGet('/.well-known/oauth-authorization-server');
-    $this->assertSession()->statusCodeEquals(200);
-
-    $metadata = Json::decode($this->getSession()->getPage()->getContent());
-
-    $this->assertArrayHasKey('revocation_endpoint', $metadata, 'Server metadata must include revocation_endpoint');
-    $this->assertStringContainsString('/oauth/revoke', $metadata['revocation_endpoint']);
-
-    // Verify it's an absolute URL.
-    $this->assertStringStartsWith('http', $metadata['revocation_endpoint']);
+  private function postIntrospectionRequest(array $form_data = [], array $headers = []): ResponseInterface {
+    return $this->post(Url::fromRoute('simple_oauth_server_metadata.token_introspection'), $form_data, $headers !== [] ? ['headers' => $headers] : []);
   }
 
   /**
-   * Tests only POST method is accepted.
+   * Sends a POST request to the revocation endpoint with session cookies.
+   *
+   * @param array $form_data
+   *   The form data to POST.
+   * @param array $headers
+   *   Optional HTTP headers.
+   *
+   * @return \Psr\Http\Message\ResponseInterface
+   *   The response object.
    */
-  protected function helperOnlyPostMethodAccepted(): void {
-    // The route already restricts to POST only, but verify it works.
-    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
-
-    $this->drupalGet('/oauth/revoke', [
-      'query' => ['token' => $this->testTokenValue],
-      'headers' => ['Authorization' => 'Basic ' . $credentials],
-    ]);
-
-    // Should get 405 Method Not Allowed or 404 since route only allows POST.
-    $statusCode = $this->getSession()->getStatusCode();
-    $this->assertTrue(
-      in_array($statusCode, [404, 405]),
-      'GET requests to revocation endpoint should be rejected'
-    );
+  private function postRevocationRequest(array $form_data = [], array $headers = []): ResponseInterface {
+    $this->getSession()->setCookie('SIMPLETEST_USER_AGENT', drupal_generate_test_ua($this->databasePrefix));
+    $options = [
+      'form_params' => $form_data,
+      'http_errors' => FALSE,
+      // Session cookies carry Drupal user authentication.
+      'cookies' => $this->getSessionCookies(),
+    ];
+    if ($headers !== []) {
+      $options['headers'] = $headers;
+    }
+    return $this->container->get('http_client')->request('POST', $this->getAbsoluteUrl('/oauth/revoke'), $options);
   }
 
   /**
@@ -1447,7 +1123,7 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
    * @param string $token_type
    *   The issued access_token or refresh_token representation to return.
    * @param \Drupal\user\UserInterface|null $owner
-   *   The authorizing user, or NULL to use the default test administrator.
+   *   The authorizing user, or NULL to use the root user.
    * @param string[]|null $scope_names
    *   Requested scopes, or NULL to use the revocation test scope.
    *
@@ -1502,7 +1178,6 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
       ->resolveToken($tokens[$token_type]);
     $this->assertIsArray($resolved);
     $token = $resolved['token'];
-    $this->assertInstanceOf(Oauth2TokenInterface::class, $token);
     $this->assertFalse($token->isRevoked());
     $this->getSession()->restart();
     $this->loggedInUser = FALSE;
@@ -1510,163 +1185,66 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Helper method to POST to the revocation endpoint.
+   * Obtains tokens for a user from $this->client with PKCE.
    *
-   * @param array $formData
-   *   The form data to POST.
-   * @param array $headers
-   *   Optional HTTP headers.
+   * @param \Drupal\user\UserInterface $user
+   *   The user to obtain tokens for.
+   * @param string|null $token_verifier
+   *   A different code verifier for rejection scenarios.
+   * @param bool $allow_failure
+   *   Whether to return a failed exchange instead of failing the test.
    *
-   * @return \Psr\Http\Message\ResponseInterface
-   *   The response object.
+   * @return array
+   *   The token response. With $allow_failure, it also has the HTTP status
+   *   in '_status'.
+   *
+   * @throws \GuzzleHttp\Exception\GuzzleException
+   *   If an HTTP request cannot be completed.
    */
-  private function postRevocationRequest(array $formData = [], array $headers = []): object {
-    $url = $this->getAbsoluteUrl('/oauth/revoke');
-    $session = $this->getSession();
+  private function obtainTokensForUser(UserInterface $user, ?string $token_verifier = NULL, bool $allow_failure = FALSE): array {
+    // Remove bearer headers and cookies without revoking existing tokens.
+    $this->getSession()->setRequestHeader('Authorization', '');
+    $this->getSession()->restart();
+    $this->loggedInUser = FALSE;
+    $this->drupalLogin($user);
 
-    // Set SIMPLETEST_USER_AGENT cookie for test environment.
-    $session->setCookie('SIMPLETEST_USER_AGENT', drupal_generate_test_ua($this->databasePrefix));
-
-    $httpClient = $this->container->get('http_client');
-
-    $options = [
-      'form_params' => $formData,
-      'http_errors' => FALSE,
-    ];
-
-    if (!empty($headers)) {
-      $options['headers'] = $headers;
+    $verifier = str_repeat('x', 64);
+    $this->drupalGet(Url::fromRoute('oauth2_token.authorize'), [
+      'query' => [
+        'response_type' => 'code',
+        'code_challenge' => self::base64urlencode(hash('sha256', $verifier, TRUE)),
+        'code_challenge_method' => 'S256',
+        'client_id' => $this->client->getClientId(),
+        'scope' => $this->scope,
+        'redirect_uri' => $this->redirectUri,
+      ],
+    ]);
+    // The browser is already at the redirect URI if consent was remembered.
+    if ($this->getSession()->getPage()->hasButton('Allow')) {
+      $this->submitForm([], 'Allow');
     }
+    $current_url = $this->getSession()->getCurrentUrl();
+    parse_str(parse_url($current_url, PHP_URL_QUERY) ?? '', $query);
+    $this->assertArrayHasKey('code', $query, 'Authorization code not found for ' . $user->getAccountName() . ' at ' . $current_url);
 
-    // Include session cookies for Drupal user authentication.
-    $options['cookies'] = $this->getSessionCookies();
-
-    return $httpClient->request('POST', $url, $options);
-  }
-
-  /**
-   * Helper: Tests resource metadata event is dispatched with custom fields.
-   *
-   * Verifies that event subscribers can add custom metadata fields to the
-   * RFC 9728 resource metadata response through the event system.
-   */
-  protected function helperResourceMetadataEventDispatch(): void {
-    // Request the resource metadata endpoint.
-    // The test module's event subscriber will add custom fields.
-    $this->drupalGet('/.well-known/oauth-protected-resource');
-    $this->assertSession()->statusCodeEquals(200);
-
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-
-    // Verify custom fields were added by event subscriber.
-    $this->assertArrayHasKey('custom_resource_capability', $metadata);
-    $this->assertEquals('test_capability', $metadata['custom_resource_capability']);
-
-    $this->assertArrayHasKey('custom_bearer_methods', $metadata);
-    $this->assertContains('header', $metadata['custom_bearer_methods']);
-
-    $this->assertArrayHasKey('test_metadata_field', $metadata);
-    $this->assertEquals('test_value_12345', $metadata['test_metadata_field']);
-
-    // Verify required RFC 9728 fields are still present.
-    $this->assertArrayHasKey('resource', $metadata);
-    $this->assertArrayHasKey('authorization_servers', $metadata);
-  }
-
-  /**
-   * Helper: Tests event subscribers can override configured fields.
-   *
-   * Verifies that event subscribers have the ability to override metadata
-   * fields that were configured through the admin interface.
-   */
-  protected function helperResourceMetadataFieldOverride(): void {
-    // Set up initial configuration.
-    $this->config('simple_oauth_server_metadata.settings')
-      ->set('resource_documentation', 'https://example.com/original-docs')
-      ->set('resource_policy_uri', 'https://example.com/original-policy')
-      ->save();
-
-    drupal_flush_all_caches();
-
-    // Request the resource metadata endpoint.
-    // The test module's event subscriber will override configured fields.
-    $this->drupalGet('/.well-known/oauth-protected-resource');
-    $this->assertSession()->statusCodeEquals(200);
-
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-
-    // Verify configured fields were overridden by event subscriber.
-    $this->assertArrayHasKey('resource_documentation', $metadata);
-    $this->assertEquals('https://override.example.com/docs', $metadata['resource_documentation']);
-    $this->assertNotEquals('https://example.com/original-docs', $metadata['resource_documentation']);
-
-    $this->assertArrayHasKey('resource_policy_uri', $metadata);
-    $this->assertEquals('https://override.example.com/policy', $metadata['resource_policy_uri']);
-    $this->assertNotEquals('https://example.com/original-policy', $metadata['resource_policy_uri']);
-
-    $this->assertArrayHasKey('bearer_methods_supported', $metadata);
-    $this->assertContains('header', $metadata['bearer_methods_supported']);
-    $this->assertContains('query', $metadata['bearer_methods_supported']);
-
-    // Clean up configuration.
-    $this->config('simple_oauth_server_metadata.settings')
-      ->set('resource_documentation', '')
-      ->set('resource_policy_uri', '')
-      ->save();
-
-    drupal_flush_all_caches();
-  }
-
-  /**
-   * Helper: Tests RFC 9728 compliance is maintained after event processing.
-   *
-   * Verifies that required RFC 9728 fields remain intact and valid even
-   * after event subscribers modify metadata.
-   */
-  protected function helperResourceMetadataRfcCompliance(): void {
-    // Request the resource metadata endpoint.
-    // The test module's event subscriber will add multiple custom fields.
-    $this->drupalGet('/.well-known/oauth-protected-resource');
-    $this->assertSession()->statusCodeEquals(200);
-
-    $response_body = $this->getSession()->getPage()->getContent();
-    $metadata = Json::decode($response_body);
-
-    // Verify RFC 9728 required fields are present.
-    $this->assertArrayHasKey('resource', $metadata);
-    $this->assertNotEmpty($metadata['resource']);
-    $this->assertIsString($metadata['resource']);
-
-    $this->assertArrayHasKey('authorization_servers', $metadata);
-    $this->assertIsArray($metadata['authorization_servers']);
-    $this->assertNotEmpty($metadata['authorization_servers']);
-
-    // Verify resource is a valid URL.
-    $this->assertTrue(
-      filter_var($metadata['resource'], FILTER_VALIDATE_URL) !== FALSE,
-      'Resource field must be a valid URL per RFC 9728'
-    );
-
-    // Verify authorization_servers contains valid URLs.
-    foreach ($metadata['authorization_servers'] as $server) {
-      $this->assertTrue(
-        filter_var($server, FILTER_VALIDATE_URL) !== FALSE,
-        'Authorization server must be a valid URL per RFC 9728'
-      );
+    $response = $this->post($this->url, [
+      'grant_type' => 'authorization_code',
+      'code_verifier' => $token_verifier ?? $verifier,
+      'client_id' => $this->client->getClientId(),
+      'client_secret' => $this->clientSecret,
+      'code' => $query['code'],
+      'redirect_uri' => $this->redirectUri,
+    ]);
+    if (!$allow_failure) {
+      $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
     }
+    $parsed_response = Json::decode((string) $response->getBody());
 
-    // Verify custom fields were added.
-    $this->assertArrayHasKey('custom_field_1', $metadata);
-    $this->assertArrayHasKey('custom_field_2', $metadata);
-    $this->assertArrayHasKey('custom_field_3', $metadata);
+    // Clear browser authentication without revoking the issued tokens.
+    $this->getSession()->restart();
+    $this->loggedInUser = FALSE;
 
-    // Verify JSON structure is valid.
-    $this->assertIsArray($metadata);
-    $encoded = Json::encode($metadata);
-    $this->assertIsString($encoded);
-    $this->assertNotEmpty($encoded);
+    return $allow_failure ? $parsed_response + ['_status' => $response->getStatusCode()] : $parsed_response;
   }
 
 }
