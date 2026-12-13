@@ -1418,7 +1418,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
         'client' => $consumer->id(),
         'scopes' => [$scope->id()],
       ]);
-      $account = new TokenAuthUser($this->container->get('permission_checker'), $auth_token, $this->container->get('psr7.http_message_factory'), $request_stack);
+      $account = new TokenAuthUser($this->container->get('permission_checker'), $auth_token, $this->container->get('psr7.http_message_factory'), $request_stack, new ClientEntity($consumer));
       $current_user->setAccount($account);
       $allowed = $scope === $allowed_scope;
       // Let the controller choose the account before warming permission caches.
