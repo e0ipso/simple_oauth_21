@@ -2,3 +2,7 @@ registration_access: open
 default_grant_types:
   - authorization_code
   - refresh_token
+allowed_grant_types:
+  - authorization_code
+  - refresh_token
+  - client_credentials

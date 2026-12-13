@@ -447,13 +447,16 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
   }
 
   /**
-   * Resolves the grant types of a new client and enforces the denylist.
+   * Resolves the grant types of a new client and enforces the allowlist.
    *
    * Every grant list a registration can produce passes through this method:
    * the requested grant types, or the configured defaults when none are
    * requested. RFC 7591 Section 3.1 lets the server provision defaults for
-   * omitted fields. The entity field rejects IDs without a grant plugin, so
-   * only the denylist and the list shape are checked here.
+   * omitted fields. A requested grant type is refused if it is not in the
+   * allowed grant types of the settings, and denied grant types are never
+   * allowed. Configured defaults outside the allowlist are left out. The
+   * entity field rejects IDs without a grant plugin, so the installed plugins
+   * are not checked here.
    *
    * @param array $requested
    *   The grant types from the registration DTO, or an empty array.
@@ -463,13 +466,15 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
    *
    * @throws \InvalidArgumentException
    *   If the grant types are not a list of strings, or if the client requests
-   *   a grant type in ClientRegistration::DENIED_GRANT_TYPES.
+   *   a grant type outside the allowed grant types of the settings. Denied
+   *   grant types are never allowed.
    */
   private function resolveGrantTypes(array $requested): array {
     $use_defaults = $requested === [];
     $grant_types = $requested;
+    $config = $this->configFactory->get('simple_oauth_client_registration.settings');
+    $allowed = ClientRegistration::allowedGrantTypes($config->get('allowed_grant_types'));
     if ($use_defaults) {
-      $config = $this->configFactory->get('simple_oauth_client_registration.settings');
       $grant_types = $config->get('default_grant_types') ?? ['authorization_code', 'refresh_token'];
     }
 
@@ -480,11 +485,11 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
     }
 
     if ($use_defaults) {
-      // Stored defaults may predate the denylist.
-      return array_values(array_diff($grant_types, ClientRegistration::DENIED_GRANT_TYPES));
+      // Stored defaults may predate the allowlist or the denylist.
+      return array_values(array_intersect($grant_types, $allowed));
     }
     foreach ($grant_types as $grant_type) {
-      if (in_array($grant_type, ClientRegistration::DENIED_GRANT_TYPES, TRUE)) {
+      if (!in_array($grant_type, $allowed, TRUE)) {
         throw new \InvalidArgumentException('Invalid grant type: ' . $grant_type);
       }
     }

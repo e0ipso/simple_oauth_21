@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
 use Drupal\Core\Utility\UpdateException;
+use Drupal\simple_oauth_client_registration\Dto\ClientRegistration;
 use Drupal\simple_oauth_client_registration\RegistrationType;
 use Drupal\simple_oauth_client_registration\Service\ClientRegistrationService;
 
@@ -166,4 +167,19 @@ function simple_oauth_client_registration_update_10003(): void {
       ->execute();
   }
   $storage->resetCache();
+}
+
+/**
+ * Lists the grant types that registration accepts on existing sites.
+ *
+ * The list keeps the grant types that registration accepted before the
+ * update: each installed grant plugin, except the denied grant types.
+ */
+function simple_oauth_client_registration_update_10004(): void {
+  $config = \Drupal::configFactory()->getEditable('simple_oauth_client_registration.settings');
+  if ($config->isNew() || $config->get('allowed_grant_types') !== NULL) {
+    return;
+  }
+  $grant_types = array_keys(\Drupal::service('plugin.manager.oauth2_grant.processor')->getDefinitions());
+  $config->set('allowed_grant_types', array_values(array_diff($grant_types, ClientRegistration::DENIED_GRANT_TYPES)))->save();
 }

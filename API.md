@@ -666,9 +666,23 @@ curl -X POST https://example.com/oauth/register \
   }'
 ```
 
+#### Grant Types
+
+The accepted grant types come from the setting
+`simple_oauth_client_registration.settings.allowed_grant_types`. Registration
+accepts a grant type only when the setting lists it and an installed grant
+plugin provides it. The install default is `authorization_code`,
+`refresh_token` and `client_credentials`. Other grant types, for example the
+device code grant, need an administrator to add them. `implicit` and `password`
+are never accepted. When `grant_types` is omitted, the client gets the
+configured default grant types that are in the allowed list.
+
 #### Error Responses
 
 - **400 Bad Request**: Invalid client metadata
+
+A grant type that is not accepted returns HTTP 400 with
+`error: "invalid_client_metadata"`.
 
 Redirects are validated as a complete list before any consumer is saved. Public
 web hosts require HTTPS, including when `application_type` is `native`. Explicit

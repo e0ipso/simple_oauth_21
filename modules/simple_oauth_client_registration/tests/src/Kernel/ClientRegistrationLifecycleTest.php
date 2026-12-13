@@ -117,6 +117,7 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
     $this->doStandaloneManagement();
     $this->doInstallIntegrationModules();
     $this->doRegistrationTypeUpdate();
+    $this->doAllowedGrantTypesUpdate();
     $this->doInstallEndpointPortability();
     $this->doDecoratedRegistrationOperations();
     $this->doConsumerCredentialOwnership();
@@ -341,6 +342,28 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
       $this->assertSame($type, $this->loadConsumer($id)->get(RegistrationType::FIELD)->value);
     }
     $this->assertNotNull(Oauth2Token::load($access_token->id()));
+  }
+
+  /**
+   * Tests the update that seeds the allowed grant types of existing sites.
+   *
+   * Needs: the integration modules installed, so the test module provides a
+   * "password" grant plugin.
+   * Leaves: the settings as they were before.
+   */
+  protected function doAllowedGrantTypesUpdate(): void {
+    $name = 'simple_oauth_client_registration.settings';
+    $original = $this->config($name)->getRawData();
+    $this->config($name)->clear('allowed_grant_types')->save();
+    $this->container->get('module_handler')->loadInclude('simple_oauth_client_registration', 'install');
+    simple_oauth_client_registration_update_10004();
+    $installed = array_keys($this->container->get('plugin.manager.oauth2_grant.processor')->getDefinitions());
+    $this->assertSame(array_values(array_diff($installed, ClientRegistration::DENIED_GRANT_TYPES)), $this->config($name)->get('allowed_grant_types'));
+    // An existing list is the administrator's decision.
+    $this->config($name)->set('allowed_grant_types', ['authorization_code'])->save();
+    simple_oauth_client_registration_update_10004();
+    $this->assertSame(['authorization_code'], $this->config($name)->get('allowed_grant_types'));
+    $this->config($name)->setData($original)->save();
   }
 
   /**
@@ -685,16 +708,22 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
   }
 
   /**
-   * Tests that no registration path gives a client a denied grant type.
+   * Tests that registration grants only allowed and never denied grant types.
    *
    * The test module provides a "password" grant plugin, so a "password" value
-   * that reaches the consumer would pass entity validation.
+   * that reaches the consumer would pass entity validation. The settings list
+   * the denied grant types, so only the denylist keeps them out. Native apps
+   * provide "native_app_authorization_code", which the settings do not list,
+   * so only the allowlist keeps it out.
    *
-   * Needs: the registration test module.
+   * Needs: the registration test module and native apps.
    * Leaves: the settings as they were before, and a registered client.
    */
   protected function doRegistrationNeverGrantsDeniedTypes(): void {
     $this->assertArrayHasKey('password', $this->container->get('plugin.manager.oauth2_grant.processor')->getDefinitions());
+    $settings = $this->config('simple_oauth_client_registration.settings');
+    $original = $settings->getRawData();
+    $settings->set('allowed_grant_types', ['authorization_code', 'password', 'implicit'])->save();
     $form = ClientRegistrationSettingsForm::create($this->container)->buildForm([], new FormState());
     $this->assertArrayNotHasKey('password', $form['grant_defaults']['default_grant_types']['#options']);
 
@@ -713,12 +742,11 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
       [[['value' => 'password']], 'grant_types must be a list of strings'],
       [['grant' => 'authorization_code'], 'grant_types must be a list of strings'],
       [[1], 'grant_types must be a list of strings'],
-      // Case and whitespace variants have no grant plugin.
-      [['PASSWORD'], 'Invalid client metadata'],
-      [[' password'], 'Invalid client metadata'],
+      // Case and whitespace variants are not listed.
+      [['PASSWORD'], 'Invalid grant type: PASSWORD'],
+      [[' password'], 'Invalid grant type:  password'],
+      [['native_app_authorization_code'], 'Invalid grant type: native_app_authorization_code'],
     ];
-    $settings = $this->config('simple_oauth_client_registration.settings');
-    $original = $settings->getRawData();
     // Stored defaults may predate the denylist. Nothing is left to grant here.
     $settings->set('default_grant_types', ['password', 'implicit'])->save();
     $cases[] = [[], 'Invalid client metadata'];
@@ -733,8 +761,8 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
     }
     $this->assertSame($count, $storage->getQuery()->accessCheck(FALSE)->count()->execute());
 
-    // Only "password" has a plugin, so only the denylist keeps it out here.
-    $settings->set('default_grant_types', ['password', 'authorization_code'])->save();
+    // Stored defaults may also predate the allowlist.
+    $settings->set('default_grant_types', ['password', 'native_app_authorization_code', 'authorization_code'])->save();
     $client = $register([]);
     $this->assertSame(['authorization_code'], array_column($this->consumer($client['client_id'])->get('grant_types')->getValue(), 'value'));
 
@@ -1255,20 +1283,34 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
   }
 
   /**
-   * Tests installed grant capabilities extend the accepted metadata values.
+   * Tests an installed plugin grant is accepted only after it is allowed.
    *
-   * Needs: native apps installed.
-   * Leaves: a registered native client.
+   * Needs: native apps installed, and allowed_grant_types without
+   * "native_app_authorization_code".
+   * Leaves: a registered native client, and the settings as they were before.
    */
   protected function doInstalledGrant(): void {
-    $normalizer = $this->container->get('serializer');
-    $dto = $normalizer->denormalize([
+    $serializer = $this->container->get('serializer');
+    $metadata = [
       'redirect_uris' => ['com.example.app://oauth/callback'],
       'grant_types' => ['native_app_authorization_code'],
       'token_endpoint_auth_method' => 'none',
-    ], ClientRegistration::class);
-    $data = $this->registration()->registerClient($dto);
+    ];
+    try {
+      $serializer->denormalize($metadata, ClientRegistration::class);
+      $this->fail('A grant type that the settings do not list must be rejected.');
+    }
+    // The serializer type does not declare the HTTP exception.
+    catch (\Exception $e) {
+      $this->assertInstanceOf(BadRequestHttpException::class, $e);
+      $this->assertSame('Invalid grant type: native_app_authorization_code', $e->getMessage());
+    }
+    $settings = $this->config('simple_oauth_client_registration.settings');
+    $original = $settings->getRawData();
+    $settings->set('allowed_grant_types', [...$original['allowed_grant_types'], 'native_app_authorization_code'])->save();
+    $data = $this->registration()->registerClient($serializer->denormalize($metadata, ClientRegistration::class));
     $this->assertSame(['native_app_authorization_code'], $data['grant_types']);
+    $settings->setData($original)->save();
   }
 
   /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\simple_oauth_client_registration\Normalizer;
 
 use Drupal\consumers\Entity\ConsumerInterface;
+use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\File\FileUrlGeneratorInterface;
 use Drupal\simple_oauth\Plugin\Oauth2GrantManagerInterface;
 use Drupal\simple_oauth_client_registration\Service\ClientMetadataMapper;
@@ -37,12 +38,16 @@ final class ClientRegistrationNormalizer implements NormalizerInterface, Denorma
    *   The installed grant capabilities, when supplied by the container.
    * @param \Drupal\simple_oauth_client_registration\Service\ClientMetadataMapper|null $metadataMapper
    *   The shared response mapper, or the built-in profile for legacy callers.
+   * @param \Drupal\Core\Config\ConfigFactoryInterface|null $configFactory
+   *   The configuration factory. Without it, registration accepts only
+   *   ClientRegistration::DEFAULT_ALLOWED_GRANT_TYPES.
    */
   public function __construct(
     private readonly RegistrationTokenService $tokenService,
     private readonly FileUrlGeneratorInterface $fileUrlGenerator,
     private readonly ?Oauth2GrantManagerInterface $grantManager = NULL,
     private readonly ?ClientMetadataMapper $metadataMapper = NULL,
+    private readonly ?ConfigFactoryInterface $configFactory = NULL,
   ) {}
 
   /**
@@ -227,17 +232,9 @@ final class ClientRegistrationNormalizer implements NormalizerInterface, Denorma
       if (!is_array($metadata['grant_types'])) {
         throw new BadRequestHttpException('grant_types must be an array');
       }
-      $valid_grant_types = [
-        'authorization_code',
-        'client_credentials',
-        'refresh_token',
-        'urn:ietf:params:oauth:grant-type:device_code',
-      ];
-      if ($this->grantManager !== NULL) {
-        $valid_grant_types = array_unique(array_merge($valid_grant_types, array_keys($this->grantManager->getDefinitions())));
-      }
+      $allowed = $this->allowedGrantTypes();
       foreach ($metadata['grant_types'] as $grant_type) {
-        if (in_array($grant_type, ClientRegistration::DENIED_GRANT_TYPES, TRUE) || !in_array($grant_type, $valid_grant_types, TRUE)) {
+        if (!in_array($grant_type, $allowed, TRUE)) {
           throw new BadRequestHttpException('Invalid grant type: ' . $grant_type);
         }
       }
@@ -277,6 +274,26 @@ final class ClientRegistrationNormalizer implements NormalizerInterface, Denorma
         throw new BadRequestHttpException('Invalid application_type: ' . $metadata['application_type']);
       }
     }
+  }
+
+  /**
+   * Resolves the grant types that registration accepts.
+   *
+   * Reads simple_oauth_client_registration.settings:allowed_grant_types and
+   * resolves it with ClientRegistration::allowedGrantTypes(), so denied grant
+   * types are never accepted. An allowed ID without an installed grant plugin
+   * cannot work, so it is left out when the grant manager is available.
+   *
+   * @return string[]
+   *   The accepted grant type IDs.
+   */
+  private function allowedGrantTypes(): array {
+    $configured = $this->configFactory?->get('simple_oauth_client_registration.settings')->get('allowed_grant_types');
+    $allowed = ClientRegistration::allowedGrantTypes($configured);
+    if ($this->grantManager === NULL) {
+      return $allowed;
+    }
+    return array_values(array_intersect($allowed, array_keys($this->grantManager->getDefinitions())));
   }
 
   /**

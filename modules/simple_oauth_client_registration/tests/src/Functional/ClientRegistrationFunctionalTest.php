@@ -50,6 +50,11 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   private const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 
   /**
+   * The path of the registration settings form.
+   */
+  private const SETTINGS_PATH = '/admin/config/services/simple-oauth/oauth-21/client-registration';
+
+  /**
    * {@inheritdoc}
    */
   protected static $modules = [
@@ -103,6 +108,8 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $this->doRedirectTransportValidationIsAtomic();
     $this->doClientManagementLifecycle();
     $this->doDefaultGrantTypes();
+    $this->doGrantTypeAllowlist();
+    $this->doGrantTypeAllowlistForm();
     $this->doRequestedScopesArePersistedAndReported();
     $this->doClientCredentialsRegistrationPrivilege();
     $this->doRequestedScopesRespectGrantTypes();
@@ -462,14 +469,13 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $this->assertSame(200, $response->getStatusCode());
     $this->assertArrayNotHasKey('client_secret', Json::decode((string) $response->getBody()));
 
-    $settings_path = '/admin/config/services/simple-oauth/oauth-21/client-registration';
     // Only administrators can open the settings form.
     $this->getSession()->reset();
     $this->loggedInUser = FALSE;
-    $this->drupalGet($settings_path);
+    $this->drupalGet(self::SETTINGS_PATH);
     $this->assertSession()->statusCodeEquals(403);
     $this->drupalLogin($this->drupalCreateUser(['administer simple_oauth entities']));
-    $this->drupalGet($settings_path);
+    $this->drupalGet(self::SETTINGS_PATH);
     $settings_before = $this->config('simple_oauth_client_registration.settings')->getRawData();
     $client_ids = $client_id . "\n" . str_repeat('x', 32) . "\n" . $other_registration['client_id'];
     $update_values = [
@@ -490,7 +496,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
       'administer simple_oauth entities',
       'administer consumer entities',
     ]));
-    $this->drupalGet($settings_path);
+    $this->drupalGet(self::SETTINGS_PATH);
     $this->submitForm($update_values, 'Apply to listed clients');
     $this->assertSession()->pageTextContains('success');
     $this->assertSession()->pageTextContains('not_found');
@@ -546,6 +552,51 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
       $this->assertEqualsCanonicalizing($grant_types, $data['grant_types'], "Case '$case': the client gets the configured default grant types.");
     }
     $config->set('default_grant_types', $original)->save();
+  }
+
+  /**
+   * Tests that registration accepts a grant type only after an admin lists it.
+   *
+   * Needs: the install default of allowed_grant_types, which does not list
+   *   the device grant.
+   * Leaves: the device grant in allowed_grant_types, and an administrator of
+   *   the settings logged in in the browser session.
+   */
+  protected function doGrantTypeAllowlist(): void {
+    $metadata = [
+      'client_name' => 'Device grant client',
+      'redirect_uris' => ['https://example.com/callback'],
+      'grant_types' => [self::DEVICE_GRANT],
+    ];
+    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
+      RequestOptions::JSON => $metadata,
+      RequestOptions::HTTP_ERRORS => FALSE,
+    ]);
+    $this->assertSame(400, $response->getStatusCode(), 'A grant type that is not listed is rejected.');
+    $this->assertSame('invalid_client_metadata', Json::decode((string) $response->getBody())['error']);
+
+    $this->drupalLogin($this->drupalCreateUser(['administer simple_oauth entities']));
+    $this->drupalGet(self::SETTINGS_PATH);
+    $this->submitForm(['allowed_grant_types[' . self::DEVICE_GRANT . ']' => TRUE], 'Save configuration');
+    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
+      RequestOptions::JSON => $metadata,
+      RequestOptions::HTTP_ERRORS => FALSE,
+    ]);
+    $this->assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+    $this->assertSame([self::DEVICE_GRANT], Json::decode((string) $response->getBody())['grant_types']);
+  }
+
+  /**
+   * Tests that the settings form refuses defaults outside the allowlist.
+   *
+   * Needs: an administrator of the settings logged in, and refresh_token in
+   *   default_grant_types.
+   * Leaves: the settings unchanged.
+   */
+  protected function doGrantTypeAllowlistForm(): void {
+    $this->drupalGet(self::SETTINGS_PATH);
+    $this->submitForm(['allowed_grant_types[refresh_token]' => FALSE], 'Save configuration');
+    $this->assertSession()->statusMessageContains('Default grant types must be grant types that registration accepts: refresh_token', 'error');
   }
 
   /**

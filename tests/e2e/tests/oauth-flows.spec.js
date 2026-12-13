@@ -45,7 +45,7 @@ test.beforeAll(async ({ baseURL }) => {
     $options = json_decode(base64_decode("${options}"), TRUE);
     $factory = \\Drupal::configFactory();
     $original = [];
-    foreach (["simple_oauth.settings", "simple_oauth_native_apps.settings", "simple_oauth_pkce.settings"] as $name) {
+    foreach (["simple_oauth.settings", "simple_oauth_native_apps.settings", "simple_oauth_pkce.settings", "simple_oauth_client_registration.settings"] as $name) {
       $original[$name] = $factory->getEditable($name)->getRawData();
     }
     $owners = \\Drupal::entityTypeManager()->getStorage("user")->loadByProperties(["name" => $options["username"]]);
@@ -64,6 +64,9 @@ test.beforeAll(async ({ baseURL }) => {
     $factory->getEditable("simple_oauth_pkce.settings")
       ->set("enforcement", "optional")
       ->set("s256_enabled", TRUE)->set("plain_enabled", TRUE)->save();
+    $registration = $factory->getEditable("simple_oauth_client_registration.settings");
+    $allowed = \\Drupal\\simple_oauth_client_registration\\Dto\\ClientRegistration::allowedGrantTypes($registration->get("allowed_grant_types"));
+    $registration->set("allowed_grant_types", array_values(array_unique([...$allowed, $options["deviceGrant"]])))->save();
     $owned_scopes = [];
     $device_scope = "e2e:device:" . bin2hex(random_bytes(6));
     foreach (["openid", "profile", "email", $device_scope] as $name) {

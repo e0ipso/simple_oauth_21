@@ -93,18 +93,29 @@ final class ClientRegistrationTest extends UnitTestCase {
   }
 
   /**
-   * Tests removed grant types are rejected even when a plugin provides them.
+   * Tests the resolution of the allowed_grant_types setting.
+   */
+  public function testAllowedGrantTypes(): void {
+    $configured = ['implicit', 'authorization_code', 'password', 'custom_grant', 'authorization_code'];
+    $this->assertSame(['authorization_code', 'custom_grant'], ClientRegistration::allowedGrantTypes($configured));
+    $this->assertSame(ClientRegistration::DEFAULT_ALLOWED_GRANT_TYPES, ClientRegistration::allowedGrantTypes(NULL));
+  }
+
+  /**
+   * Tests the normalizer accepts only allowed grant types that have a plugin.
    *
-   * The denylist must hold independently of the grant plugin merge, so the
-   * mocked manager reports plugins with the removed IDs.
+   * The mocked manager reports plugins with the removed IDs and the settings
+   * list them, so only the denylist refuses them. The device grant has a
+   * plugin but is not listed, so only the allowlist refuses it.
    */
   public function testRemovedGrantTypesAreRejected(): void {
     $normalizer = $this->createNormalizer([
       'implicit' => [],
       'password' => [],
       'authorization_code' => [],
-    ]);
-    foreach (['implicit', 'password'] as $grant_type) {
+      'urn:ietf:params:oauth:grant-type:device_code' => [],
+    ], ['implicit', 'password', 'authorization_code']);
+    foreach (['implicit', 'password', 'urn:ietf:params:oauth:grant-type:device_code'] as $grant_type) {
       try {
         $normalizer->denormalize($this->metadata(['grant_types' => ['authorization_code', $grant_type]]), ClientRegistration::class);
         $this->fail('Grant type ' . $grant_type . ' must be rejected.');
@@ -159,14 +170,20 @@ final class ClientRegistrationTest extends UnitTestCase {
    *
    * @param array $definitions
    *   The grant plugin definitions keyed by plugin ID.
+   * @param string[] $allowed_grant_types
+   *   The allowed_grant_types setting.
    */
-  private function createNormalizer(array $definitions = []): ClientRegistrationNormalizer {
+  private function createNormalizer(array $definitions = [], array $allowed_grant_types = []): ClientRegistrationNormalizer {
     $grant_manager = $this->createMock(Oauth2GrantManagerInterface::class);
     $grant_manager->method('getDefinitions')->willReturn($definitions);
     return new ClientRegistrationNormalizer(
       new RegistrationTokenService($this->createMock(Connection::class), $this->createMock(LoggerInterface::class)),
       $this->createMock(FileUrlGeneratorInterface::class),
       $grant_manager,
+      NULL,
+      $this->getConfigFactoryStub([
+        'simple_oauth_client_registration.settings' => ['allowed_grant_types' => $allowed_grant_types],
+      ]),
     );
   }
 

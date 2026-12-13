@@ -96,20 +96,35 @@ final class ClientRegistrationSettingsForm extends ConfigFormBase {
       '#description' => $this->t('<strong>RFC 7591 Section 3:</strong> open registration lets clients obtain a client ID without prior arrangement. Restrict or disable it when every client is registered by an administrator. When registration is not open, the server metadata no longer advertises the registration endpoint. Existing clients can still manage their registration with their registration access token.'),
     ];
 
+    $grant_options = $this->grantOptions();
+    $settings = $this->config('simple_oauth_client_registration.settings');
+    $allowed = ClientRegistration::allowedGrantTypes($settings->get('allowed_grant_types'));
+
     $form['grant_defaults'] = [
       '#type' => 'details',
-      '#title' => $this->t('Grant Type Defaults'),
+      '#title' => $this->t('Grant types'),
       '#open' => TRUE,
-      '#description' => $this->t('Configure default grant types for dynamically registered clients.'),
+      '#description' => $this->t('Configure which grant types dynamically registered clients can get, and which of them they get by default.'),
+    ];
+
+    $form['grant_defaults']['allowed_grant_types'] = [
+      '#type' => 'checkboxes',
+      '#title' => $this->t('Grant types that registration accepts'),
+      '#options' => $grant_options,
+      '#required' => TRUE,
+      '#config_target' => new ConfigTarget(
+        'simple_oauth_client_registration.settings',
+        'allowed_grant_types',
+        fromConfig: static fn(mixed $value): array => ClientRegistration::allowedGrantTypes($value),
+        toConfig: static fn(array $value): array => Checkboxes::getCheckedCheckboxes($value),
+      ),
+      '#description' => $this->t('Registration refuses a request for any grant type that is not checked here. A grant type that a newly installed module provides stays refused until an administrator checks it. The <code>implicit</code> and <code>password</code> grant types are never accepted, because OAuth 2.1 removes them. Save to offer a newly accepted grant type as a default.'),
     ];
 
     $form['grant_defaults']['default_grant_types'] = [
       '#type' => 'checkboxes',
       '#title' => $this->t('Default grant types for DCR clients'),
-      '#options' => array_map(
-        fn($definition) => $definition['label'],
-        array_diff_key($this->grantManager->getDefinitions(), array_flip(ClientRegistration::DENIED_GRANT_TYPES))
-      ),
+      '#options' => array_intersect_key($grant_options, array_flip($allowed)),
       '#config_target' => new ConfigTarget(
         'simple_oauth_client_registration.settings',
         'default_grant_types',
@@ -160,6 +175,55 @@ final class ClientRegistrationSettingsForm extends ConfigFormBase {
       ];
     }
     return parent::buildForm($form, $form_state);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function validateForm(array &$form, FormStateInterface $form_state): void {
+    parent::validateForm($form, $form_state);
+    $allowed = $this->checkedValues($form_state, 'allowed_grant_types');
+    $unavailable = array_diff($allowed, array_keys($this->grantOptions()));
+    if ($unavailable !== []) {
+      $form_state->setErrorByName('allowed_grant_types', $this->t('Registration cannot accept these grant types: @types.', [
+        '@types' => implode(', ', $unavailable),
+      ]));
+    }
+    $outside = array_diff($this->checkedValues($form_state, 'default_grant_types'), $allowed);
+    if ($outside !== []) {
+      $form_state->setErrorByName('default_grant_types', $this->t('Default grant types must be grant types that registration accepts: @types.', [
+        '@types' => implode(', ', $outside),
+      ]));
+    }
+  }
+
+  /**
+   * Lists the grant types that registration can accept.
+   *
+   * @return array<string, mixed>
+   *   The labels of the installed grant plugins, keyed by plugin ID, without
+   *   the grant types that OAuth 2.1 removes.
+   */
+  private function grantOptions(): array {
+    return array_map(
+      static fn(array $definition): mixed => $definition['label'],
+      array_diff_key($this->grantManager->getDefinitions(), array_flip(ClientRegistration::DENIED_GRANT_TYPES))
+    );
+  }
+
+  /**
+   * Reads the checked options of a checkboxes element.
+   *
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The submitted form state.
+   * @param string $name
+   *   The name of the checkboxes element.
+   *
+   * @return string[]
+   *   The keys of the checked options.
+   */
+  private function checkedValues(FormStateInterface $form_state, string $name): array {
+    return array_map('strval', Checkboxes::getCheckedCheckboxes((array) $form_state->getValue($name)));
   }
 
   /**

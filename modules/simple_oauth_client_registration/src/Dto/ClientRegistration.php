@@ -20,6 +20,41 @@ final class ClientRegistration {
   public const DENIED_GRANT_TYPES = ['implicit', 'password'];
 
   /**
+   * Grant types that registration accepts when no list is configured.
+   *
+   * These are the grant types of the simple_oauth base module. They are the
+   * install default and the fallback when the setting is missing.
+   */
+  public const DEFAULT_ALLOWED_GRANT_TYPES = [
+    'authorization_code',
+    'refresh_token',
+    'client_credentials',
+  ];
+
+  /**
+   * Resolves the grant types that registration accepts.
+   *
+   * Denied grant types are never returned, also when the configuration lists
+   * them. The result is not checked against the installed grant plugins:
+   * callers that have a grant manager restrict it to the installed plugin IDs.
+   *
+   * @param mixed $configured
+   *   The stored allowed_grant_types value. A list of grant type IDs, or NULL
+   *   when the setting is missing. Any value that is not an array gives the
+   *   default list. Items that are not strings are ignored.
+   *
+   * @return string[]
+   *   The accepted grant type IDs, without duplicates and without denied
+   *   grant types.
+   */
+  public static function allowedGrantTypes(mixed $configured): array {
+    $list = is_array($configured)
+      ? array_unique(array_filter($configured, 'is_string'))
+      : self::DEFAULT_ALLOWED_GRANT_TYPES;
+    return array_values(array_diff($list, self::DENIED_GRANT_TYPES));
+  }
+
+  /**
    * Constructor.
    *
    * @param string|null $clientName
