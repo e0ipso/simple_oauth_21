@@ -143,6 +143,8 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $this->doDenialIsTerminal();
     $this->doRevocationIsTerminal();
     $this->doScopesArePersisted();
+    $this->doStoredDeviceCodeIsHashed();
+    $this->doStoredHashCannotRedeemCode();
     $this->doExpiredCodeIsRejected();
     $this->doPendingCodesSurvivePolicyChanges();
     $this->doSettingsFormControlsIssuance();
@@ -361,6 +363,63 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $device = $this->loadDeviceCode($data['device_code']);
     $scope_ids = array_map(fn($scope) => $scope->getIdentifier(), $device->getScopes());
     $this->assertEqualsCanonicalizing(['read', 'write'], $scope_ids);
+  }
+
+  /**
+   * Stores only the hash of an issued device code, also for its scopes.
+   *
+   * Needs: the 'test_scoped_client' consumer and its scopes from
+   * doScopesArePersisted().
+   * Leaves: one pending scoped device code.
+   */
+  protected function doStoredDeviceCodeIsHashed(): void {
+    $response = $this->httpClient->post($this->buildUrl('/oauth/device_authorization'), [
+      RequestOptions::FORM_PARAMS => [
+        'client_id' => 'test_scoped_client',
+        'scope' => 'read write',
+      ],
+      RequestOptions::HTTP_ERRORS => FALSE,
+    ]);
+    $this->assertSame(200, $response->getStatusCode());
+    $raw = Json::decode((string) $response->getBody())['device_code'];
+    $hash = hash('sha256', $raw);
+
+    $database = $this->container->get('database');
+    $base = $database->select('oauth2_device_code', 'd')
+      ->fields('d', ['device_code'])
+      ->condition('device_code', [$raw, $hash], 'IN')
+      ->execute()->fetchCol();
+    $this->assertSame([$hash], $base);
+    $scopes = $database->select('oauth2_device_code__scopes', 's')
+      ->fields('s', ['entity_id', 'revision_id']);
+    $scopes->condition($scopes->orConditionGroup()
+      ->condition('entity_id', [$raw, $hash], 'IN')
+      ->condition('revision_id', [$raw, $hash], 'IN'));
+    // One row for each of the two requested scopes.
+    $rows = array_map(static fn(object $row): array => [$row->entity_id, $row->revision_id], $scopes->execute()->fetchAll());
+    $this->assertSame([[$hash, $hash], [$hash, $hash]], $rows);
+  }
+
+  /**
+   * Rejects the stored hash as a device code and accepts the raw code.
+   *
+   * Needs: the public test consumer and the installed settings.
+   * Leaves: a new user logged in, with one redeemed device code and tokens.
+   */
+  protected function doStoredHashCannotRedeemCode(): void {
+    $data = $this->requestDeviceAuthorization();
+    $this->drupalLogin($this->drupalCreateUser());
+    $this->drupalGet('/oauth/device');
+    $this->reviewAndAuthorize(['user_code' => $data['user_code']]);
+
+    // A party that reads the database must not redeem the approved code.
+    $token_count = $this->countTokens();
+    $response = $this->pollToken(hash('sha256', $data['device_code']));
+    $this->assertSame(400, $response->getStatusCode());
+    $this->assertSame('invalid_grant', Json::decode((string) $response->getBody())['error']);
+    $this->assertSame($token_count, $this->countTokens());
+
+    $this->assertSame(200, $this->pollToken($data['device_code'])->getStatusCode());
   }
 
   /**
@@ -711,15 +770,16 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
    * Loads a device code from storage, without the static cache.
    *
    * @param string $device_code
-   *   The device code.
+   *   The raw device code that the client received.
    *
    * @return \Drupal\simple_oauth_device_flow\Entity\DeviceCode
    *   The stored device code entity.
    */
   private function loadDeviceCode(string $device_code): DeviceCode {
+    $id = DeviceCode::hashDeviceCode($device_code);
     $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
-    $storage->resetCache([$device_code]);
-    $device = $storage->load($device_code);
+    $storage->resetCache([$id]);
+    $device = $storage->load($id);
     $this->assertInstanceOf(DeviceCode::class, $device);
     return $device;
   }

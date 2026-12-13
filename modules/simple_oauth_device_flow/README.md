@@ -250,6 +250,7 @@ Once authorized, the server returns an access token:
 - Device codes are cryptographically secure (128+ bits entropy)
 - User codes use a character set that avoids ambiguous characters
 - Codes automatically expire after the configured lifetime
+- The database stores only the SHA-256 hash of each device code, so a party that reads the database or a backup cannot redeem a code. A post-update hashes the device codes that earlier versions stored in clear text, so pending device authorizations keep working.
 
 ### User Experience
 

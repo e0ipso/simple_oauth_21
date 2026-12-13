@@ -236,8 +236,14 @@ final class DeviceVerificationForm extends FormBase {
         '#type' => 'value',
         '#value' => $confirmation['user_code'],
       ];
-      $device = $this->deviceCodeRepository?->getDeviceCodeEntityByDeviceCode($confirmation['identifier']);
-      if ($device instanceof DeviceCode) {
+      try {
+        $device = $this->deviceCodeRepository?->getDeviceCodeEntityByUserCode($confirmation['user_code']);
+      }
+      catch (\UnexpectedValueException) {
+        // An ambiguous code cannot show which request the user reviewed.
+        $device = NULL;
+      }
+      if ($device instanceof DeviceCode && (string) $device->id() === $confirmation['identifier']) {
         $client = $device->getClient();
         $form['instructions']['#markup'] = $this->t('Review this request before allowing access to your account.');
         $form['client'] = [
@@ -300,7 +306,7 @@ final class DeviceVerificationForm extends FormBase {
       foreach ($candidates as $candidate) {
         $found = $this->deviceCodeRepository->getDeviceCodeEntityByUserCode($candidate);
         if ($found !== NULL) {
-          if ($device_code_entity !== NULL && $device_code_entity->getIdentifier() !== $found->getIdentifier()) {
+          if ($device_code_entity !== NULL && (string) $device_code_entity->id() !== (string) $found->id()) {
             throw new \UnexpectedValueException('Ambiguous device user code.');
           }
           $device_code_entity = $found;
@@ -311,7 +317,7 @@ final class DeviceVerificationForm extends FormBase {
       $device_code_entity = NULL;
     }
 
-    if (empty($device_code_entity) || (is_array($confirmation) && $device_code_entity->getIdentifier() !== $confirmation['identifier'])) {
+    if (empty($device_code_entity) || (is_array($confirmation) && (string) $device_code_entity->id() !== $confirmation['identifier'])) {
       $this->registerFailedVerification();
       $form_state->setErrorByName('user_code', $this->t('Invalid user code. Please check the code and try again.'));
       $this->logger->notice('Device verification failed: user code not found');
@@ -328,7 +334,7 @@ final class DeviceVerificationForm extends FormBase {
 
     // A decision or revocation is terminal, including a denied authorization.
     if ($device_code_entity->getUserIdentifier() !== NULL && !$device_code_entity->getUserApproved()
-      || $this->deviceCodeRepository->isDeviceCodeRevoked($device_code_entity->getIdentifier())) {
+      || $device_code_entity->isRevoked()) {
       $this->registerFailedVerification();
       $form_state->setErrorByName('user_code', $this->t('This device authorization is no longer available. Please request a new code from your device.'));
       return;
@@ -386,7 +392,7 @@ final class DeviceVerificationForm extends FormBase {
     try {
       if (!is_array($form_state->get('confirmation'))) {
         $form_state->set('confirmation', [
-          'identifier' => $device_code_entity->getIdentifier(),
+          'identifier' => (string) $device_code_entity->id(),
           'user_code' => $device_code_entity->getUserCode(),
         ]);
         $form_state->setRebuild();

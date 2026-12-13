@@ -81,6 +81,30 @@ class DeviceCode extends ContentEntityBase implements DeviceCodeEntityInterface 
   protected ?string $verificationUri = NULL;
 
   /**
+   * The raw device code known to this instance, never saved or serialized.
+   *
+   * @var string|null
+   */
+  protected ?string $deviceCode = NULL;
+
+  /**
+   * Hashes a raw device code into the stored entity identifier.
+   *
+   * The device code is the only credential of a public client at the token
+   * endpoint, so the database stores only its hash. The code has 256 random
+   * bits, so no salt is needed.
+   *
+   * @param string $device_code
+   *   The raw device code.
+   *
+   * @return string
+   *   The lowercase hexadecimal SHA-256 hash of the device code.
+   */
+  public static function hashDeviceCode(string $device_code): string {
+    return hash('sha256', $device_code);
+  }
+
+  /**
    * {@inheritdoc}
    */
   public static function baseFieldDefinitions(EntityTypeInterface $entity_type) {
@@ -230,16 +254,39 @@ class DeviceCode extends ContentEntityBase implements DeviceCodeEntityInterface 
 
   /**
    * {@inheritdoc}
+   *
+   * League returns this value to the client and passes it back to the
+   * repository as the raw device code. The raw code is only known to the
+   * instance that issued it or that a raw code lookup loaded, so any other
+   * instance returns the stored hash. Use id() for the stored identifier.
    */
   public function getIdentifier(): string {
-    return $this->get('device_code')->value ?: '';
+    return $this->deviceCode ?? ($this->get('device_code')->value ?: '');
   }
 
   /**
    * {@inheritdoc}
+   *
+   * The identifier is the raw device code. Only its hash is stored.
    */
   public function setIdentifier(string $identifier): void {
-    $this->set('device_code', $identifier);
+    $this->deviceCode = $identifier;
+    $this->set('device_code', static::hashDeviceCode($identifier));
+  }
+
+  /**
+   * Checks whether the request was revoked.
+   *
+   * Revocation keeps the decision time and clears the user, which tells it
+   * apart from a pending request and from a denial by a user.
+   *
+   * @return bool
+   *   TRUE if the request was revoked.
+   */
+  public function isRevoked(): bool {
+    return !$this->getUserApproved()
+      && $this->getUserIdentifier() === NULL
+      && (int) $this->get('authorized_at')->value !== 0;
   }
 
   /**
@@ -419,6 +466,15 @@ class DeviceCode extends ContentEntityBase implements DeviceCodeEntityInterface 
     if ($this->isNew() && !$this->get('created_at')->value) {
       $this->set('created_at', \Drupal::time()->getRequestTime());
     }
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function __sleep(): array {
+    // The raw device code must not reach the entity cache or any other
+    // serialized copy of the entity.
+    return array_values(array_diff(parent::__sleep(), ['deviceCode']));
   }
 
   /**

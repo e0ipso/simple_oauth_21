@@ -125,6 +125,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   public function testDeviceFlow(): void {
     // Update and install scenarios run before the module is installed.
     $this->doLegacyUpdatePreservesRows();
+    $this->doPostUpdateHashesClearTextCodes();
     $this->doLegacyUpdateStopsOnDuplicateUserCodes();
     $this->doLegacyUpdateStopsOnIndexConflict();
     $this->doModuleInstallerCreatesSchema();
@@ -222,6 +223,67 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
         $this->addToAssertionCount(1);
       }
     }
+  }
+
+  /**
+   * Tests the post-update hashes clear text device codes once and completely.
+   *
+   * Needs: the updated legacy table with clear text rows and scope rows that
+   * doLegacyUpdatePreservesRows() leaves.
+   * Leaves: the same table with hashed rows, and one more row that was hashed
+   * before the update.
+   */
+  protected function doPostUpdateHashesClearTextCodes(): void {
+    $this->container->get('module_handler')->loadInclude('simple_oauth_device_flow', 'php', 'simple_oauth_device_flow.post_update');
+    $database = $this->container->get('database');
+    // A row that already holds a hash must keep it.
+    $hashed = hash('sha256', 'hashed-before-update');
+    $row = $database->select('oauth2_device_code', 'd')->fields('d')->condition('device_code', 'pending')->execute()->fetchAssoc();
+    $database->insert('oauth2_device_code')->fields(['device_code' => $hashed, 'user_code' => 'BCDF-GHJ9'] + $row)->execute();
+    $scope_rows = $database->select('oauth2_device_code__scopes', 's')->fields('s')->condition('entity_id', 'pending')->execute()->fetchAll();
+    foreach ($scope_rows as $scope_row) {
+      $database->insert('oauth2_device_code__scopes')->fields(['entity_id' => $hashed, 'revision_id' => $hashed] + (array) $scope_row)->execute();
+    }
+    $before = $this->snapshotRows();
+
+    $to_hash = static fn(string $id): string => preg_match('/^[0-9a-f]{64}$/D', $id) === 1 ? $id : hash('sha256', $id);
+    $expected = $before;
+    foreach ($expected['base'] as &$base_row) {
+      $base_row['device_code'] = $to_hash($base_row['device_code']);
+    }
+    foreach ($expected['scopes'] as &$expected_scope_row) {
+      $expected_scope_row['entity_id'] = $to_hash($expected_scope_row['entity_id']);
+      $expected_scope_row['revision_id'] = $to_hash($expected_scope_row['revision_id']);
+    }
+    unset($base_row, $expected_scope_row);
+    // Hashing changes the order of the snapshot rows.
+    $by_key = static function (array $snapshot): array {
+      $keyed = ['base' => [], 'scopes' => []];
+      foreach ($snapshot['base'] as $base_row) {
+        $keyed['base'][$base_row['device_code']] = $base_row;
+      }
+      foreach ($snapshot['scopes'] as $scope_row) {
+        $keyed['scopes'][$scope_row['entity_id'] . ':' . $scope_row['delta']] = $scope_row;
+      }
+      ksort($keyed['base']);
+      ksort($keyed['scopes']);
+      return $keyed;
+    };
+
+    $run_update = function (): void {
+      $sandbox = [];
+      for ($pass = 0; ($sandbox['#finished'] ?? 0) < 1; $pass++) {
+        $this->assertLessThan(10, $pass, 'The post-update finishes.');
+        simple_oauth_device_flow_post_update_hash_device_codes($sandbox);
+      }
+    };
+    $run_update();
+    $after = $this->snapshotRows();
+    $this->assertSame($by_key($expected), $by_key($after), 'Only clear text codes are hashed in both tables.');
+    $run_update();
+    $this->assertSame($after, $this->snapshotRows(), 'A second run changes nothing.');
+    // A code issued before the update is still found by its raw value.
+    $this->assertNotNull($this->container->get('simple_oauth_device_flow.device_code_repository')->getDeviceCodeEntityByDeviceCode('pending'));
   }
 
   /**
@@ -866,7 +928,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $this->assertSame(200, $response->getStatusCode());
       $data = json_decode($response->getContent(), TRUE);
       /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $entity */
-      $entity = $storage->load($data['device_code']);
+      $entity = $storage->load(DeviceCode::hashDeviceCode($data['device_code']));
       $this->assertCount(($highest['scope'] ?? '') === '' ? 0 : 1, $entity->getScopes());
     }
   }
@@ -940,21 +1002,23 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
     /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $device */
     $device = $repository->getStorage()->create([
-      'device_code' => 'stale-poll-device',
       'user_code' => 'BCDF-GHJK',
       'client_id' => 'poll-client',
       'expires_at' => time() + 600,
     ]);
+    $device->setIdentifier('stale-poll-device');
     $device->save();
     $snapshot = clone $device;
-    $repository->revokeDeviceCode($device->getIdentifier());
+    // Revocation takes the raw device code. Storage state shows whether it
+    // found the code, because a missing code also counts as revoked.
+    $repository->revokeDeviceCode('stale-poll-device');
     $snapshot->setLastPolledAt(new \DateTimeImmutable());
     $repository->persistDeviceCode($snapshot);
     $repository->getStorage()->resetCache();
-    $this->assertTrue($repository->isDeviceCodeRevoked($device->getIdentifier()));
+    $this->assertTrue($this->loadDeviceCode($device->id())->isRevoked());
     $this->container->get('simple_oauth_device_flow.device_code_service')->validatePollingInterval(clone $device);
     $repository->getStorage()->resetCache();
-    $this->assertTrue($repository->isDeviceCodeRevoked($device->getIdentifier()));
+    $this->assertTrue($this->loadDeviceCode($device->id())->isRevoked());
   }
 
   /**
@@ -1055,7 +1119,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     ]);
     $device->save();
     $snapshot = clone $device;
-    $repository->decide($device->getIdentifier(), '7', TRUE);
+    $repository->decide($device->id(), '7', TRUE);
     $snapshot->setLastPolledAt(new \DateTimeImmutable());
     $repository->persistDeviceCode($snapshot);
     $this->container->get('simple_oauth_device_flow.device_code_service')->validatePollingInterval($snapshot);
@@ -1083,7 +1147,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $this->assertSame(['valid' => TRUE], $legacy_service->validatePollingInterval($poll_snapshot));
     $this->assertSame($poll_time, $poll_snapshot->getLastPolledAt()->getTimestamp());
     $storage->resetCache();
-    $this->assertSame('7', $this->loadDeviceCode($device->getIdentifier())->getUserIdentifier());
+    $this->assertSame('7', $this->loadDeviceCode($device->id())->getUserIdentifier());
     // A stale decision snapshot must not replace an approved user.
     $snapshot->setUserIdentifier('8');
     $snapshot->setUserApproved(FALSE);
@@ -1093,12 +1157,12 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     }
     catch (\RuntimeException) {
       $storage->resetCache();
-      $this->assertSame('7', $this->loadDeviceCode($device->getIdentifier())->getUserIdentifier());
+      $this->assertSame('7', $this->loadDeviceCode($device->id())->getUserIdentifier());
     }
     // Simulate another request committing just before this lock is acquired.
     $lock = $this->createMock(LockBackendInterface::class);
     $lock->expects($this->once())->method('acquire')->willReturnCallback(function (string $name) use ($device): bool {
-      $this->assertSame('simple_oauth_device_flow:' . hash('sha256', $device->getIdentifier()), $name);
+      $this->assertSame('simple_oauth_device_flow:' . hash('sha256', $device->id()), $name);
       $this->container->get('database')->update('oauth2_device_code')
         ->fields(['authorized' => 0, 'user_id' => NULL, 'authorized_at' => time()])
         ->condition('device_code', $device->id())->execute();
@@ -1114,7 +1178,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $this->container->get('datetime.time'),
     );
     try {
-      $reloading->decide($device->getIdentifier(), '8', TRUE);
+      $reloading->decide($device->id(), '8', TRUE);
       $this->fail('A decision on a record decided under the lock must throw DomainException.');
     }
     catch (\DomainException) {
@@ -1141,11 +1205,11 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     ]);
     $device->save();
     try {
-      $repository->decide($device->getIdentifier(), '7', TRUE);
+      $repository->decide($device->id(), '7', TRUE);
       $this->fail('Expired codes must not be approved.');
     }
     catch (\DomainException) {
-      $this->assertNull($this->loadDeviceCode($device->getIdentifier())->getUserIdentifier());
+      $this->assertNull($this->loadDeviceCode($device->id())->getUserIdentifier());
     }
     $lock = $this->createMock(LockBackendInterface::class);
     $lock->expects($this->once())->method('acquire')->willReturn(FALSE);
@@ -1159,7 +1223,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $this->container->get('datetime.time'),
     );
     try {
-      $locked->decide($device->getIdentifier(), '7', TRUE);
+      $locked->decide($device->id(), '7', TRUE);
       $this->fail('An unavailable lock must throw RuntimeException.');
     }
     catch (\RuntimeException) {
@@ -1301,22 +1365,19 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $service = $this->container->get('simple_oauth_device_flow.device_code_service');
     $data = $service->generateDeviceAuthorization($client);
     /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $entity */
-    $entity = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->load($data['device_code']);
+    $entity = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->load(DeviceCode::hashDeviceCode($data['device_code']));
     $entity->setClient($client);
     $this->container->get('request_stack')->push(Request::create('https://example.org/oauth/device'));
     $verification = $this->createMock(DeviceVerificationOperationsInterface::class);
-    // Each validation checks both exact layouts to detect ambiguity.
+    // Each validation checks both exact layouts to detect ambiguity, and the
+    // review display reloads the request by its bound user code.
     $candidates = [];
-    $verification->expects($this->exactly(4))->method('getDeviceCodeEntityByUserCode')
+    $verification->expects($this->exactly(5))->method('getDeviceCodeEntityByUserCode')
       ->willReturnCallback(static function (string $candidate) use ($entity, $data, &$candidates): ?DeviceCode {
         $candidates[] = $candidate;
         return $candidate === $data['user_code'] ? $entity : NULL;
       });
-    $verification->expects($this->exactly(2))->method('isDeviceCodeRevoked')
-      ->with($data['device_code'])->willReturn(FALSE);
-    $verification->expects($this->once())->method('getDeviceCodeEntityByDeviceCode')
-      ->with($data['device_code'])->willReturn($entity);
-    $verification->expects($this->once())->method('decide')->with($data['device_code'], '7', TRUE);
+    $verification->expects($this->once())->method('decide')->with($entity->id(), '7', TRUE);
     $this->container->get('current_user')->setAccount(new UserSession(['uid' => 7]));
     $form_container = new ContainerBuilder();
     foreach ([
@@ -1341,7 +1402,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $form_object->validateForm($form, $state);
     $this->assertSame([], $state->getErrors());
     $raw = str_replace('-', '', $data['user_code']);
-    $this->assertSame([$raw, $data['user_code'], $raw, $data['user_code']], $candidates);
+    $this->assertSame([$raw, $data['user_code'], $data['user_code'], $raw, $data['user_code']], $candidates);
     $form_object->submitForm($form, $state);
     $this->assertSame('simple_oauth_device_flow.device_verification_form', $state->getRedirect()->getRouteName());
     $this->container->get('request_stack')->pop();
@@ -1426,12 +1487,12 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
         $state = (new FormState())->setValue('user_code', $input);
         DeviceVerificationForm::create($this->container)->validateForm($form, $state);
         $this->assertSame([], $state->getErrors());
-        $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id());
+        $this->assertSame(DeviceCode::hashDeviceCode($issued['device_code']), $state->getTemporaryValue('device_code_entity')->id());
       }
     }
     $storage = $repository->getStorage();
     /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $original */
-    $original = $storage->load($issued['device_code']);
+    $original = $storage->load(DeviceCode::hashDeviceCode($issued['device_code']));
     $raw = str_replace('-', '', $original->getUserCode());
     $duplicate = $original->createDuplicate();
     $duplicate->setIdentifier('ambiguous-layout');
@@ -1448,7 +1509,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $state = (new FormState())->setValue('user_code', strtolower($issued['user_code']));
     DeviceVerificationForm::create($this->container)->validateForm($form, $state);
     $this->assertSame([], $state->getErrors());
-    $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id());
+    $this->assertSame($original->id(), $state->getTemporaryValue('device_code_entity')->id());
     foreach (['ABABAB', str_repeat('Z', 32)] as $historic_code) {
       $historic = $original->createDuplicate();
       $historic->setIdentifier('historic-' . strlen($historic_code));
@@ -1536,7 +1597,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
         $state = (new FormState())->setValue('user_code', strtolower($input));
         $form_object->validateForm($form, $state);
         $this->assertSame([], $state->getErrors(), "Case '$case': issued custom formatting remains verifiable.");
-        $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id(), "Case '$case': the input finds the issued code.");
+        $this->assertSame(DeviceCode::hashDeviceCode($issued['device_code']), $state->getTemporaryValue('device_code_entity')->id(), "Case '$case': the input finds the issued code.");
       }
       // Exact historical output also survives replacing the formatter itself.
       $this->container->get('current_user')->setAccount(new UserSession(['uid' => 7]));
@@ -1544,7 +1605,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $state = (new FormState())->setValue('user_code', $issued['user_code']);
       DeviceVerificationForm::create($this->container)->validateForm($form, $state);
       $this->assertSame([], $state->getErrors(), "Case '$case': the default form verifies the historical code.");
-      $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id(), "Case '$case': the default form finds the issued code.");
+      $this->assertSame(DeviceCode::hashDeviceCode($issued['device_code']), $state->getTemporaryValue('device_code_entity')->id(), "Case '$case': the default form finds the issued code.");
     }
   }
 
@@ -1947,7 +2008,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
         $expired_entity->setExpiryDateTime(new \DateTimeImmutable('@' . ($now - 1)));
         $expired_entity->save();
         $authorized = $service->generateDeviceAuthorization($client);
-        $repository->decide($authorized['device_code'], '7', TRUE);
+        $repository->decide(DeviceCode::hashDeviceCode($authorized['device_code']), '7', TRUE);
         /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $authorized_entity */
         $authorized_entity = $lifecycle->getDeviceCodeEntityByDeviceCode($authorized['device_code']);
         $authorized_entity->set('created_at', $now - 8 * 86400);
@@ -2306,7 +2367,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     ]);
     $scope->save();
     $valid = [
-      'device_code' => 'valid-integrity',
+      'device_code' => DeviceCode::hashDeviceCode('valid-integrity'),
       'user_code' => 'BCDF-GHJK',
       'client_id' => 'integrity-client',
       'created_at' => time(),
@@ -2346,8 +2407,8 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $entity->set($field, $value);
     }
     $repository->persistDeviceCode($entity);
-    $repository->decide($entity->getIdentifier(), '7', TRUE);
-    $this->assertSame('7', $repository->getDeviceCodeEntityByDeviceCode($entity->getIdentifier())->getUserIdentifier());
+    $repository->decide($entity->id(), '7', TRUE);
+    $this->assertSame('7', $repository->getDeviceCodeEntityByDeviceCode('valid-integrity')->getUserIdentifier());
   }
 
   /**
@@ -2380,7 +2441,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
         'client' => $client->getDrupalEntity()->delete(),
       };
       try {
-        $repository->decide($entity->getIdentifier(), (string) $user->id(), TRUE);
+        $repository->decide($entity->id(), (string) $user->id(), TRUE);
         $this->fail('A deleted reference must reject the decision.');
       }
       catch (\DomainException) {
@@ -2409,9 +2470,9 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $entity */
     $entity = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
     $entity->set('scopes', [['scope_id' => 'legacy:read']])->save();
-    $repository->decide($entity->getIdentifier(), '7', FALSE);
+    $repository->decide($entity->id(), '7', FALSE);
     /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $loaded */
-    $loaded = $repository->getDeviceCodeEntityByDeviceCode($entity->getIdentifier());
+    $loaded = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
     $this->assertSame([['scope_id' => 'legacy:read']], $loaded->get('scopes')->getValue());
     $this->assertSame('legacy:read', $loaded->getScopes()[0]->getIdentifier());
   }
@@ -2472,15 +2533,18 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     try {
       $loaded = $repository->getDeviceCodeEntityByDeviceCode('provider-device');
       $this->assertSame('provider:read', $loaded->getScopes()[0]->getIdentifier());
-      $repository->decide('provider-device', '7', TRUE);
+      $repository->decide($entity->id(), '7', TRUE);
       $this->assertSame('provider:read', $repository->getDeviceCodeEntityByUserCode('BCDF-GHJK')->getScopes()[0]->getIdentifier());
     }
     finally {
       $this->container->set('simple_oauth.oauth2_scope.provider', $global);
     }
     // Normal entities serialize service references through Drupal's trait.
+    // The raw device code that the lookup set stays out of serialized copies.
     $normal = $this->container->get('simple_oauth_device_flow.device_code_repository')->getDeviceCodeEntityByDeviceCode('provider-device');
-    $restored = unserialize(serialize($normal), [
+    $serialized = serialize($normal);
+    $this->assertStringNotContainsString('provider-device', $serialized);
+    $restored = unserialize($serialized, [
       'allowed_classes' => [DeviceCode::class, ClientEntity::class, Consumer::class],
     ]);
     $this->assertSame('provider:read', $restored->getScopes()[0]->getIdentifier());
@@ -2617,6 +2681,8 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     )->generateHttpResponse(new Response());
     $data = json_decode((string) $response->getBody(), TRUE);
     $this->assertSame('https://example.org/base/verify-device', $data['verification_uri']);
+    // League returns the raw code to the client and storage holds its hash.
+    $this->assertNotNull($repository->getStorage()->load(hash('sha256', $data['device_code'])));
     $controller = DeviceAuthorizationController::create($this->container);
     $response = $controller->authorize(Request::create('/oauth/device_authorization', 'POST', ['client_id' => 'uri-client']));
     $this->assertSame(200, $response->getStatusCode());
@@ -2687,7 +2753,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $provider = $this->container->get('simple_oauth.oauth2_scope.provider');
     $this->assertSame([['scope_id' => $provider->loadByName('static_scope:child')->id()]], $entity->get('scopes')->getValue());
     $this->assertSame('static_scope:child', $entity->getScopes()[0]->getIdentifier());
-    $repository->decide($entity->getIdentifier(), '7', TRUE);
+    $repository->decide($entity->id(), '7', TRUE);
     $this->assertTrue($repository->getDeviceCodeEntityByUserCode($entity->getUserCode())->getUserApproved());
     $restored = unserialize(serialize($entity), [
       'allowed_classes' => [DeviceCode::class, ClientEntity::class, Consumer::class],
@@ -2923,14 +2989,14 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   /**
    * Loads a device code entity from the entity storage.
    *
-   * @param string $device_code
-   *   The device code.
+   * @param string $id
+   *   The stored device identifier, DeviceCode::id(), not the raw device code.
    *
    * @return \Drupal\simple_oauth_device_flow\Entity\DeviceCode
    *   The device code entity.
    */
-  private function loadDeviceCode(string $device_code): DeviceCode {
-    $entity = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->load($device_code);
+  private function loadDeviceCode(string $id): DeviceCode {
+    $entity = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->load($id);
     $this->assertInstanceOf(DeviceCode::class, $entity);
     return $entity;
   }
