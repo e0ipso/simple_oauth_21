@@ -83,7 +83,10 @@ Initiates the device authorization flow by generating device and user codes.
 | Parameter   | Required | Description                              |
 | ----------- | -------- | ---------------------------------------- |
 | `client_id` | Yes      | OAuth client identifier                  |
-| `scope`     | No       | Space-delimited list of requested scopes |
+| `scope`     | Yes      | Space-delimited list of requested scopes |
+
+A request without a scope gets 400 `invalid_scope`, because the server has
+no default scope.
 
 #### Example Request
 
@@ -182,7 +185,8 @@ And enter code: WDJB-MJHT
 1. User visits the verification URI in a web browser
 2. User enters the user code (WDJB-MJHT)
 3. User authenticates with Drupal (if not already logged in)
-4. User reviews and approves the authorization request
+4. User reviews and approves the authorization request. Only a user with the
+   `grant simple_oauth codes` permission can approve or deny a device.
 
 ### 5. Device Polls for Token
 

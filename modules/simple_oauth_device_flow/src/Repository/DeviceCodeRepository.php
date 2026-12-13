@@ -13,6 +13,7 @@ use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\simple_oauth_device_flow\Entity\DeviceCode;
 use Drupal\simple_oauth\Oauth2ScopeAdapterInterface;
 use Drupal\simple_oauth_device_flow\Service\DeviceFlowSettingsService;
+use Drupal\user\UserInterface;
 use League\OAuth2\Server\Entities\ClientEntityInterface;
 use League\OAuth2\Server\Entities\DeviceCodeEntityInterface;
 use League\OAuth2\Server\Exception\UniqueTokenIdentifierConstraintViolationException;
@@ -187,6 +188,11 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
       // so the loaded entity must return the raw code.
       $entity->setIdentifier($deviceCode);
       $this->attachScopeProvider($entity);
+      // An approved code without a resolved scope gives no token, for example
+      // when an administrator deleted its scopes after the approval.
+      if ($entity->getUserApproved() && $entity->getScopes() === []) {
+        return NULL;
+      }
       $this->attachClientToDeviceCode($entity);
       return $entity;
     }
@@ -390,7 +396,8 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
    *   Whether the user approved the request.
    *
    * @throws \DomainException
-   *   If expired, terminal, or a user, client or scope reference is invalid.
+   *   If expired, terminal, or a user, client or scope reference is invalid,
+   *   or if the user cannot grant codes.
    */
   private function applyDecision(DeviceCode $entity, string $user_id, bool $approved): void {
     if (!ctype_digit($user_id) || (int) $user_id <= 0 || $entity->getExpiryDateTime()->getTimestamp() <= $this->getCurrentTime()
@@ -399,7 +406,8 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
     }
     $user_storage = $this->entityTypeManager->getStorage('user');
     $user_storage->resetCache([$user_id]);
-    if ($user_storage->load($user_id) === NULL) {
+    $user = $user_storage->load($user_id);
+    if (!$user instanceof UserInterface || !$user->hasPermission('grant simple_oauth codes')) {
       throw new \DomainException('Device authorization is no longer available.');
     }
     $this->assertReferences($entity);
@@ -512,7 +520,8 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
    *   The completed issuance or freshly reloaded pending request.
    *
    * @throws \DomainException
-   *   When a client, user or scope no longer resolves.
+   *   When a client, user or scope no longer resolves, or the code has no
+   *   scope.
    */
   private function assertReferences(DeviceCode $entity): void {
     // client_id stores the public OAuth identifier, not the consumer entity ID.
@@ -532,7 +541,8 @@ final class DeviceCodeRepository implements DeviceVerificationRepositoryInterfac
       }
     }
     // Hydration accepts canonical IDs and historical names without mutation.
-    if (count($entity->getScopes()) !== count($entity->get('scopes')->getValue())) {
+    $scopes = $entity->getScopes();
+    if ($scopes === [] || count($scopes) !== count($entity->get('scopes')->getValue())) {
       throw new \DomainException('Device authorization is no longer available.');
     }
   }

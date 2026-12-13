@@ -160,6 +160,14 @@ final class DeviceVerificationForm extends FormBase {
       return $form;
     }
 
+    if (!$this->currentUser->hasPermission('grant simple_oauth codes')) {
+      $form['permission'] = [
+        '#markup' => $this->t('You do not have permission to authorize devices.'),
+      ];
+      $form['#cache']['max-age'] = 0;
+      return $form;
+    }
+
     // Both controller entry points build this form before accepting guesses.
     if (!$this->isVerificationAllowed()) {
       $form['rate_limit'] = [
@@ -294,6 +302,12 @@ final class DeviceVerificationForm extends FormBase {
 
     if ($this->currentUser->isAnonymous() || $this->deviceCodeRepository === NULL) {
       $form_state->setErrorByName('user_code', $this->t('Device verification is unavailable.'));
+      return;
+    }
+    // A submit of the cached review step does not call buildForm() again, and
+    // the user can lose the permission after the review.
+    if (!$this->currentUser->hasPermission('grant simple_oauth codes')) {
+      $form_state->setErrorByName('user_code', $this->t('You do not have permission to authorize devices.'));
       return;
     }
     $confirmation = $form_state->get('confirmation');
