@@ -277,6 +277,13 @@ final class PKCEEnhancementService {
       if (isset($method_validation['warnings'])) {
         $result['warnings'] = array_merge($result['warnings'], $method_validation['warnings']);
       }
+      // Enhanced validation enforces the method for each client that it
+      // selects, also for a client that the detector does not class as native.
+      $enforced_method = $this->nativeClientDetector->getEnforcedPkceMethod();
+      if ($method_validation['valid'] && !$is_native && $enforced_method !== 'off' && $code_challenge_method !== $enforced_method) {
+        $result['valid'] = FALSE;
+        $result['errors'][] = "Clients that require enhanced PKCE must use {$enforced_method} challenge method";
+      }
     }
 
     // Validate challenge format if provided.
