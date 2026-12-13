@@ -284,11 +284,9 @@ class DeviceCode extends ContentEntityBase implements DeviceCodeEntityInterface 
    *   TRUE if the request was revoked.
    */
   public function isRevoked(): bool {
-    $authorized = $this->get('authorized')->value;
-    $user_id = $this->get('user_id')->target_id;
-    $authorized_at = $this->get('authorized_at')->value;
-
-    return !$authorized && !empty($authorized_at) && empty($user_id);
+    return !$this->getUserApproved()
+      && $this->getUserIdentifier() === NULL
+      && (int) $this->get('authorized_at')->value !== 0;
   }
 
   /**
