@@ -761,6 +761,36 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   }
 
   /**
+   * Tests a device code stores each requested scope one time.
+   */
+  public function testRepeatedScopeNamesAreStoredOnce(): void {
+    $this->installDeviceFixtures();
+    $scope_storage = $this->container->get('entity_type.manager')->getStorage('oauth2_scope');
+    foreach (['example:read', 'example:write'] as $name) {
+      $scope_storage->create(['name' => $name, 'description' => $name])->save();
+    }
+    $consumer = Consumer::create([
+      'label' => 'Repeated scope client',
+      'client_id' => 'repeated-scope-device',
+      'confidential' => FALSE,
+      'grant_types' => ['urn:ietf:params:oauth:grant-type:device_code'],
+    ]);
+    $consumer->save();
+    $names = [...array_fill(0, 300, 'example:read'), 'example:write', 'example:read', 'example:write'];
+    $response = DeviceAuthorizationController::create($this->container)->authorize(Request::create('/oauth/device_authorization', 'POST', [
+      'client_id' => $consumer->getClientId(),
+      'scope' => implode(' ', $names),
+    ]));
+    $this->assertSame(200, $response->getStatusCode());
+    $data = json_decode($response->getContent(), TRUE);
+    $device = $this->container->get('simple_oauth_device_flow.device_code_repository')->getDeviceCodeEntityByDeviceCode($data['device_code']);
+    $this->assertSame([
+      ['scope_id' => 'example_read'],
+      ['scope_id' => 'example_write'],
+    ], $device->get('scopes')->getValue());
+  }
+
+  /**
    * Tests a retained polling snapshot cannot undo a terminal revocation.
    */
   public function testStalePollingCannotUndoRevocation(): void {
