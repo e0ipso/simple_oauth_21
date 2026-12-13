@@ -203,7 +203,7 @@ final class ClientRegistrationNormalizer implements NormalizerInterface, Denorma
     $uri_fields = ['client_uri', 'logo_uri', 'tos_uri', 'policy_uri', 'jwks_uri'];
     foreach ($uri_fields as $field) {
       if (isset($metadata[$field]) && !empty($metadata[$field])) {
-        if (!filter_var($metadata[$field], FILTER_VALIDATE_URL)) {
+        if (!$this->isWebUrl($metadata[$field])) {
           throw new BadRequestHttpException('Invalid URI for ' . $field . ': ' . $metadata[$field]);
         }
       }
@@ -277,6 +277,26 @@ final class ClientRegistrationNormalizer implements NormalizerInterface, Denorma
         throw new BadRequestHttpException('Invalid application_type: ' . $metadata['application_type']);
       }
     }
+  }
+
+  /**
+   * Checks whether a value is an absolute http or https URL.
+   *
+   * The consumer stores these values in link fields that its pages show, so
+   * other schemes are not accepted.
+   *
+   * @param string $uri
+   *   The URI to check.
+   *
+   * @return bool
+   *   TRUE if the URI is a valid URL with the http or https scheme.
+   */
+  private function isWebUrl(string $uri): bool {
+    if (filter_var($uri, FILTER_VALIDATE_URL) === FALSE) {
+      return FALSE;
+    }
+    $scheme = parse_url($uri, PHP_URL_SCHEME);
+    return is_string($scheme) && in_array(strtolower($scheme), ['http', 'https'], TRUE);
   }
 
   /**
