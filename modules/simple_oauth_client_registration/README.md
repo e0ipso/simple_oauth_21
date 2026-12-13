@@ -103,13 +103,54 @@ The module adds the following RFC 7591 metadata fields to Consumer entities:
 - **Software ID**: Unique application identifier
 - **Software Version**: Application version string
 
+### Allowed grant types
+
+Configure **Grant types that registration accepts** on the settings page at `/admin/config/services/simple-oauth/oauth-21/client-registration`. Select at least one grant type.
+
+- **Installed default**: `[authorization_code, refresh_token, client_credentials]`
+- **Configuration key**: `simple_oauth_client_registration.settings.allowed_grant_types`
+- **Value**: A sequence of grant type IDs. The settings form offers the grant types of the installed grant plugins, except `implicit` and `password`.
+- **Scope**: Dynamic client registration only. The setting applies when a client registers and when a client updates its registration. It does not change existing clients or clients created through the administrative Consumer form.
+
+#### Behavior
+
+- Registration accepts a grant type only when the setting lists it, it is not `implicit` or `password`, and an installed grant plugin provides it.
+- Registration never accepts `implicit` and `password`, also when the setting lists them.
+- Registration ignores a listed grant type that has no installed grant plugin.
+- A request with any other grant type returns 400 `invalid_client_metadata`.
+- A module that you install later does not add its grant type to the list. An administrator must select it. For example, select `urn:ietf:params:oauth:grant-type:device_code` for `simple_oauth_device_flow`, or `native_app_authorization_code` for `simple_oauth_native_apps`.
+- The default grant types must be a subset of this list. The settings form refuses a default grant type that is not in the list. At runtime, the service drops each default grant type that is not in the list.
+- The default grant type checkboxes show only the saved allowed grant types. To use a newly allowed grant type as a default, save the form first.
+- If the configuration key is absent, registration accepts `authorization_code`, `refresh_token` and `client_credentials`.
+
+#### Configuration via Drush
+
+```bash
+# Check the accepted grant types
+drush config:get simple_oauth_client_registration.settings allowed_grant_types
+
+# Accept the device authorization grant in addition to the installed defaults
+drush config:set --input-format=yaml simple_oauth_client_registration.settings allowed_grant_types '[authorization_code, refresh_token, client_credentials, "urn:ietf:params:oauth:grant-type:device_code"]'
+```
+
+Drush does not run the form validation. Keep `default_grant_types` a subset of `allowed_grant_types`.
+
+#### Upgrading
+
+The update `simple_oauth_client_registration_update_10004` sets `allowed_grant_types` on existing sites. It lists each installed grant plugin, except `implicit` and `password`. These are the grant types that registration accepted before the update. The update does not change a site that already has the setting.
+
+Until the update runs, registration accepts only `authorization_code`, `refresh_token` and `client_credentials`. A request for another grant type, for example the device code grant, returns 400.
+
+1. Run `drush updatedb` immediately after you deploy the new code.
+2. Review the list on the settings page. The update keeps every installed grant type. Clear each grant type that self-registered clients must not get.
+
 ### Default grant types
 
 Configure **Default grant types for DCR clients** on the settings page at `/admin/config/services/simple-oauth/oauth-21/client-registration`.
 
 - **Installed default**: `[authorization_code, refresh_token]`
 - **Configuration key**: `simple_oauth_client_registration.settings.default_grant_types`
-- **Value**: A sequence of grant type IDs. The settings form offers the grant types available from the server's grant plugins.
+- **Value**: A sequence of grant type IDs. The settings form offers only the grant types in `allowed_grant_types` that have an installed grant plugin.
 - **Scope**: Dynamic client registration only; this setting does not change clients created through the administrative Consumer form.
 
 Choose grant IDs supported by the installation. Use the settings form to select available options; when changing configuration with Drush, supply a YAML sequence rather than a boolean.
@@ -119,7 +160,8 @@ Choose grant IDs supported by the installation. Use the settings form to select 
 - Requests that omit `grant_types` use `default_grant_types`. The registration service also uses these defaults for an empty grant list.
 - An explicit, nonempty `grant_types` list takes precedence. The service does not append `refresh_token` to that list.
 - Including `refresh_token` in the defaults gives registrations that use those defaults both `authorization_code` and `refresh_token` with the installed configuration.
-- To omit `refresh_token` from defaults, select only `authorization_code`. Clients may still request an explicit supported grant list.
+- To omit `refresh_token` from defaults, select only `authorization_code`. Clients may still request an explicit list of allowed grant types.
+- The service drops each default grant type that is not in `allowed_grant_types`.
 - If the configuration key is absent, the service falls back to `[authorization_code, refresh_token]`.
 
 #### Registration Examples
@@ -422,14 +464,15 @@ Supported `token_endpoint_auth_method` values:
 
 ### Grant Types
 
-Supported grant types:
+Registration accepts only the grant types in `allowed_grant_types` that have an installed grant plugin. See [Allowed grant types](#allowed-grant-types). Common grant types:
 
-- `authorization_code` - Standard authorization code flow
-- `client_credentials` - Client credentials flow
-- `refresh_token` - Refresh token usage
-- `urn:ietf:params:oauth:grant-type:device_code` - Device authorization flow
+- `authorization_code` - Standard authorization code flow. Allowed by default.
+- `client_credentials` - Client credentials flow. Allowed by default.
+- `refresh_token` - Refresh token usage. Allowed by default.
+- `urn:ietf:params:oauth:grant-type:device_code` - Device authorization flow. Needs `simple_oauth_device_flow`. An administrator must add it.
+- `native_app_authorization_code` - Native app authorization code flow. Needs `simple_oauth_native_apps`. An administrator must add it.
 
-The grant types of other installed grant plugins are also accepted. The `implicit` and `password` grant types are always rejected, even when a grant plugin provides them. They are also left out of the default grant types that a client gets when it omits `grant_types`. Only the `code` response type is accepted. A rejected grant type or response type returns 400 `invalid_client_metadata`.
+The grant type of a newly installed module is rejected until an administrator adds it to `allowed_grant_types`. The `implicit` and `password` grant types are always rejected, even when the setting lists them or a grant plugin provides them. They are also left out of the default grant types that a client gets when it omits `grant_types`. Only the `code` response type is accepted. A rejected grant type or response type returns 400 `invalid_client_metadata`.
 
 ### Self-Registered Clients
 
@@ -678,6 +721,7 @@ drush router:rebuild
 **Solution**: Verify request format matches RFC 7591 specification:
 
 - `redirect_uris` must be a non-empty array
+- Each value in `grant_types` must be in `allowed_grant_types`
 - URI fields must be valid HTTP/HTTPS URLs
 - Email addresses must be properly formatted
 

@@ -49,5 +49,6 @@ services:
       - '@file_url_generator'
       - '@plugin.manager.oauth2_grant.processor'
       - '@simple_oauth_client_registration.metadata_mapper'
+      - '@config.factory'
     tags:
       - { name: normalizer, priority: 10 }
