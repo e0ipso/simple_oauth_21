@@ -416,7 +416,7 @@ Supported `token_endpoint_auth_method` values:
 
 - `client_secret_basic` - HTTP Basic authentication (default)
 - `client_secret_post` - Client credentials in POST body
-- `none` - Public client (no authentication)
+- `none` - Public client (no authentication). Registration sets the consumer field `pkce`, so each authorization request of the client must send a `code_challenge`, also without the optional `simple_oauth_pkce` module.
 - `client_secret_jwt` - JWT with shared secret
 - `private_key_jwt` - JWT with private key
 

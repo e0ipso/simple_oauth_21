@@ -106,6 +106,10 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
       'grant_types' => $grant_types,
       'redirect' => $clientData->redirectUris,
       'confidential' => $is_confidential,
+      // A public client has no secret, so only PKCE stops a party that
+      // intercepts the authorization code. The simple_oauth field makes the
+      // grant require a code challenge without the optional PKCE module.
+      'pkce' => !$is_confidential,
       'roles' => ['authenticated'],
       'is_default' => FALSE,
       'third_party' => TRUE,
