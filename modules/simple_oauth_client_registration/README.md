@@ -486,6 +486,7 @@ For a self-registered client:
 
 - The consent form tells the user that the application registered itself and that its name is not verified. It also shows the scheme, the host and the port of the redirect URI.
 - The device review step tells the user that the application registered itself and that its name is not verified.
+- An error at the authorization endpoint, for example an unknown scope, shows a 400 page of the site. The server does not send the error to the registered redirect URI, because each visitor can register a redirect URI, also a loopback address or a custom scheme, and a link to the site would otherwise be an open redirect. A user who denies the request on the consent form still goes back to the client with `access_denied`, as RFC 6749 requires. A client that the site created still gets each error at its redirect URI.
 
 ## Integration Examples
 

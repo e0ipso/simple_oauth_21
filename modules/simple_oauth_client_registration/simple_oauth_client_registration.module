@@ -16,6 +16,7 @@ use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Url;
 use Drupal\simple_oauth\Entities\ClientEntity;
+use Drupal\simple_oauth_client_registration\EventSubscriber\SelfRegisteredAuthorizationSubscriber;
 use Drupal\simple_oauth_client_registration\RegistrationType;
 use League\OAuth2\Server\RequestTypes\AuthorizationRequest;
 
@@ -338,7 +339,8 @@ function simple_oauth_client_registration_form_consumer_form_alter(&$form, FormS
  *
  * Each visitor can register a client with each name. The consent screen thus
  * tells the user that a client registered itself, and it shows where the
- * server sends the user after the decision.
+ * server sends the user after the decision. A user who denies the request
+ * goes back to the client, although other errors show a page of the site.
  */
 function simple_oauth_client_registration_form_simple_oauth_authorize_form_alter(array &$form, FormStateInterface $form_state): void {
   $auth_request = $form_state->get('auth_request');
@@ -354,6 +356,10 @@ function simple_oauth_client_registration_form_simple_oauth_authorize_form_alter
   $registered = (array) $client->getRedirectUri();
   $redirect_uri = $auth_request->getRedirectUri() ?? reset($registered);
 
+  // The submit handler of the form throws the denial, so this handler runs
+  // first. Form API calls it only for a valid submission.
+  array_unshift($form['#submit'], '_simple_oauth_client_registration_authorize_form_submit');
+
   $form['self_registered'] = [
     '#type' => 'container',
     '#weight' => -10,
@@ -366,6 +372,22 @@ function simple_oauth_client_registration_form_simple_oauth_authorize_form_alter
       '#plain_text' => is_string($redirect_uri) ? _simple_oauth_client_registration_redirect_target($redirect_uri) : '',
     ],
   ];
+}
+
+/**
+ * Form submission handler: lets the denial of the user go to the client.
+ *
+ * @param array $form
+ *   The form.
+ * @param \Drupal\Core\Form\FormStateInterface $form_state
+ *   The form state.
+ *
+ * @see \Drupal\simple_oauth_client_registration\EventSubscriber\SelfRegisteredAuthorizationSubscriber::onView()
+ */
+function _simple_oauth_client_registration_authorize_form_submit(array &$form, FormStateInterface $form_state): void {
+  if (($form_state->getTriggeringElement()['#authorized'] ?? NULL) === FALSE) {
+    \Drupal::request()->attributes->set(SelfRegisteredAuthorizationSubscriber::DENIED_ATTRIBUTE, TRUE);
+  }
 }
 
 /**

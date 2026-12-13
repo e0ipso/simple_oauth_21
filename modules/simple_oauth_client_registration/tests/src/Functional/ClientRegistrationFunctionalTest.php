@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\simple_oauth_client_registration\Functional;
 
+use Behat\Mink\Driver\BrowserKitDriver;
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Entity\EntityStorageException;
 use Drupal\Tests\BrowserTestBase;
@@ -19,6 +20,7 @@ use GuzzleHttp\Cookie\CookieJar;
 use GuzzleHttp\RequestOptions;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -124,6 +126,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $this->doClientCredentialsAllowlistCannotBeChanged();
     $this->doPublicClientRequiresCodeChallenge();
     $this->doSelfRegisteredClientNotices();
+    $this->doSelfRegisteredAuthorizationErrorRedirects();
     $this->doSecretFailureAtomicityAndLogging();
     $this->doScopesWithoutAuthorizationCodeField();
     $this->doStaticScopeResponsesMatchStoredScopes();
@@ -963,6 +966,67 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
       $this->assertConsentPageNotice($client_id, $redirect, $is_self_registered);
       $this->assertDeviceReviewNotice($client_id, $client_secret, $label, $is_self_registered);
     }
+  }
+
+  /**
+   * Tests the authorization error redirects of self-registered clients.
+   *
+   * A client that the site created still gets the error, and a user who
+   * denies a self-registered client goes back to it.
+   *
+   * Needs: the scope test:self, the consumer "site_app" with the redirect URI
+   *   https://client.example:8443/callback, and a user with "grant
+   *   simple_oauth codes" logged in (doSelfRegisteredClientNotices()).
+   * Leaves: that user logged in.
+   */
+  protected function doSelfRegisteredAuthorizationErrorRedirects(): void {
+    $redirects = [
+      'https://registrant.example/callback',
+      'http://127.0.0.1:8080/callback',
+      'intent://registrant.example/open',
+    ];
+    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
+      RequestOptions::JSON => ['redirect_uris' => $redirects, 'scope' => 'test:self'],
+    ]);
+    $this->assertSame(201, $response->getStatusCode());
+    $client_id = Json::decode((string) $response->getBody())['client_id'];
+    $authorize = fn (string $id, string $redirect): ResponseInterface => $this->httpClient->get($this->buildUrl('/oauth/authorize'), [
+      RequestOptions::QUERY => [
+        'response_type' => 'code',
+        'client_id' => $id,
+        'redirect_uri' => $redirect,
+        'scope' => 'test:unknown',
+      ],
+      RequestOptions::ALLOW_REDIRECTS => FALSE,
+      RequestOptions::HTTP_ERRORS => FALSE,
+    ]);
+
+    $location = $authorize('site_app', 'https://client.example:8443/callback')->getHeaderLine('Location');
+    $this->assertStringStartsWith('https://client.example:8443/callback?', $location);
+    $this->assertStringContainsString('error=invalid_scope', $location);
+    foreach ($redirects as $redirect) {
+      $response = $authorize($client_id, $redirect);
+      $this->assertSame(400, $response->getStatusCode(), "The error for $redirect shows a page of the site.");
+      $this->assertSame('', $response->getHeaderLine('Location'));
+    }
+
+    $this->drupalGet('oauth/authorize', [
+      'query' => [
+        'response_type' => 'code',
+        'client_id' => $client_id,
+        'redirect_uri' => $redirects[0],
+        'scope' => 'test:self',
+      ],
+    ]);
+    // The redirect goes to a host that the test cannot reach.
+    $driver = $this->getSession()->getDriver();
+    $this->assertInstanceOf(BrowserKitDriver::class, $driver);
+    $driver->getClient()->followRedirects(FALSE);
+    $this->submitForm([], 'Deny');
+    $driver->getClient()->followRedirects(TRUE);
+    $location = (string) $this->getSession()->getResponseHeader('Location');
+    $this->assertStringStartsWith($redirects[0] . '?', $location);
+    $this->assertStringContainsString('error=access_denied', $location);
   }
 
   /**

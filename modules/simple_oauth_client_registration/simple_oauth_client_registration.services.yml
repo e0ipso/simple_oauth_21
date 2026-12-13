@@ -37,6 +37,13 @@ services:
       - '@logger.channel.simple_oauth_client_registration'
       - '@datetime.time'
 
+  simple_oauth_client_registration.self_registered_authorization_subscriber:
+    class: Drupal\simple_oauth_client_registration\EventSubscriber\SelfRegisteredAuthorizationSubscriber
+    arguments:
+      - '@simple_oauth.repositories.client'
+    tags:
+      - { name: event_subscriber }
+
   simple_oauth_client_registration.response_subscriber:
     class: Drupal\simple_oauth_client_registration\EventSubscriber\RegistrationResponseSubscriber
     tags:
