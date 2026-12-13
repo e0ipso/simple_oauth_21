@@ -2060,6 +2060,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $this->assertSame(7, $statistics['total_codes'], "Case '$case': total codes.");
       $this->assertSame(3, $statistics['expired_codes'], "Case '$case': expired codes.");
       $this->assertSame(3, $statistics['authorized_codes'], "Case '$case': authorized codes.");
+      $this->assertSame(1, $statistics['active_codes'], "Case '$case': active codes.");
       $result = $service->performCleanup();
       $this->assertSame(2, $result['expired_codes_deleted'], "Case '$case': cleanup deletes one batch of expired codes.");
       $this->assertSame(2, $result['old_authorized_codes_deleted'], "Case '$case': cleanup deletes one batch of old authorized codes.");

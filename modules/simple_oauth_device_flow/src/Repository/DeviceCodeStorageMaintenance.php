@@ -83,7 +83,8 @@ final class DeviceCodeStorageMaintenance implements DeviceCodeMaintenanceInterfa
     $authorized = clone $query;
     $expired = clone $query;
     return [
-      'active_codes' => $active->condition('authorized', FALSE)->condition('expires_at', $now, '>=')->count()->execute(),
+      // SQLite binds FALSE as an empty string, which never equals a stored 0.
+      'active_codes' => $active->condition('authorized', 0)->condition('expires_at', $now, '>=')->count()->execute(),
       'authorized_codes' => $authorized->condition('authorized', TRUE)->count()->execute(),
       'expired_codes' => $expired->condition('expires_at', $now, '<')->count()->execute(),
       'total_codes' => $query->count()->execute(),
