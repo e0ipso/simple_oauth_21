@@ -24,7 +24,9 @@ services:
       - '@settings'
   simple_oauth_server_metadata.token_revocation:
     class: Drupal\simple_oauth_server_metadata\Service\TokenRevocationService
-    arguments: ['@simple_oauth_server_metadata.token_lookup']
+    arguments:
+      - '@simple_oauth_server_metadata.token_lookup'
+      - '@simple_oauth.repositories.access_token'
   simple_oauth_server_metadata.endpoint_discovery:
     class: Drupal\simple_oauth_server_metadata\Service\EndpointDiscoveryService
     arguments: ['@language_manager', '@module_handler', '@config.factory']
