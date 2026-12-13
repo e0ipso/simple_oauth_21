@@ -138,9 +138,14 @@ jobs:
 
           composer --no-interaction config minimum-stability dev
 
+          CODER_PACKAGE=""
+          if [ "${{ matrix.drupal-core }}" = "11" ]; then
+            CODER_PACKAGE="drupal/coder:^8"
+          fi
+
           composer require --no-interaction --no-progress --with-all-dependencies \
             "drupal/core-dev:${{ matrix.core-requirement }}" \
-            "drupal/coder:^8" \
+            ${CODER_PACKAGE} \
             "drush/drush:${{ matrix.drush }}" \
             "phpstan/phpstan:${{ matrix.phpstan }}" \
             "mglaman/phpstan-drupal:${{ matrix.phpstan-drupal }}" \
