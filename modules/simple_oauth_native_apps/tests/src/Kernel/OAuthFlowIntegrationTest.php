@@ -498,6 +498,7 @@ final class OAuthFlowIntegrationTest extends KernelTestBase {
         'com.example.policy:/callback',
         'http://127.0.0.1:43123/callback',
         'http://[::1]:43123/callback',
+        'http://localhost:43123/callback',
         'https://example.com/callback',
       ];
       foreach ($uris as $uri) {

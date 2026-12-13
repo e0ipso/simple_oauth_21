@@ -255,7 +255,7 @@ final class ClientRegistration {
         }
       }
 
-      throw new \InvalidArgumentException('Redirect URIs require HTTPS except for native custom schemes and loopback IP addresses');
+      throw new \InvalidArgumentException('Redirect URIs require HTTPS except for native custom schemes and loopback addresses');
     }
   }
 

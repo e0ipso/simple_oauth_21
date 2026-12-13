@@ -1084,6 +1084,21 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
   }
 
   /**
+   * Tests localhost registration with native app validation enabled.
+   */
+  public function testLocalhostRegistration(): void {
+    $controller = ClientRegistrationController::create($this->container);
+    $metadata = [
+      'redirect_uris' => ['http://localhost:53500/callback'],
+      'token_endpoint_auth_method' => 'none',
+      'grant_types' => ['authorization_code', 'refresh_token'],
+    ];
+    $response = $controller->register(Request::create('/oauth/register', 'POST', content: json_encode($metadata)));
+    $this->assertSame(201, $response->getStatusCode(), $response->getContent());
+    $this->assertSame($metadata['redirect_uris'], json_decode($response->getContent(), TRUE)['redirect_uris']);
+  }
+
+  /**
    * Tests stored native policy is applied to completed consumer values.
    */
   public function testNativePolicy(): void {
