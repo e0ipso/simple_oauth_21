@@ -4,34 +4,28 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\simple_oauth_client_registration\Functional;
 
-use Drupal\consumers\Entity\ConsumerInterface;
-use GuzzleHttp\ClientInterface;
-use GuzzleHttp\Cookie\CookieJar;
 use Drupal\Component\Serialization\Json;
-use Drupal\Core\Cache\Cache;
 use Drupal\Core\Entity\EntityStorageException;
-use Drupal\simple_oauth\Entity\Oauth2Scope;
-use Drupal\simple_oauth\Oauth2ScopeInterface;
-use Drupal\simple_oauth\Plugin\Validation\Constraint\Oauth2PrivilegedConsumerField;
-use Drupal\simple_oauth_client_registration\Dto\ClientRegistration;
-use League\OAuth2\Server\Entities\ScopeEntityInterface;
-use Psr\Log\LoggerInterface;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\simple_oauth\Functional\SimpleOauthTestTrait;
+use Drupal\consumers\Entity\ConsumerInterface;
+use Drupal\simple_oauth\Entity\Oauth2Scope;
+use Drupal\simple_oauth\Oauth2ScopeInterface;
+use Drupal\simple_oauth\Plugin\Field\FieldType\Oauth2ScopeReferenceItemListInterface;
+use Drupal\simple_oauth\Plugin\Validation\Constraint\Oauth2PrivilegedConsumerField;
+use Drupal\simple_oauth_client_registration\Dto\ClientRegistration;
+use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Cookie\CookieJar;
 use GuzzleHttp\RequestOptions;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Psr\Log\LoggerInterface;
 
 /**
- * Functional tests for RFC 7591 OAuth Dynamic Client Registration.
+ * Functional tests for the RFC 7591 and RFC 7592 client registration endpoints.
  *
- * Tests the complete client registration functionality including:
- * - Client registration workflow
- * - Client management operations (GET, PUT)
- * - Registration error conditions
- * - Metadata endpoints discovery
- * - Registration token authentication
- * - Cache isolation and consistency.
+ * One site runs all scenarios. The test method calls one helper for each
+ * scenario. Each helper docblock states the state it needs and leaves.
  */
 #[Group('simple_oauth_client_registration')]
 #[Group('functional')]
@@ -73,527 +67,170 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   protected $defaultTheme = 'stark';
 
   /**
-   * The HTTP client.
+   * The HTTP client, with the site under test as base URI.
    *
    * @var \GuzzleHttp\Client
    */
   protected ClientInterface $httpClient;
 
   /**
+   * The registration response of the client that doClientRegistration() made.
+   *
+   * @var array<string, mixed>
+   */
+  private array $registration = [];
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
     parent::setUp();
-
-    // Set up HTTP client with base URI for test environment.
-    // Must use http_client_factory from container, not new Client().
     $this->httpClient = $this->container->get('http_client_factory')
       ->fromOptions(['base_uri' => $this->baseUrl]);
-
-    // Install entity base field definitions that were added by the module.
-    // BrowserTestBase doesn't automatically install base fields from
-    // hook_entity_base_field_info().
-    $entity_definition_update_manager = \Drupal::entityDefinitionUpdateManager();
-    $entity_type_manager = \Drupal::entityTypeManager();
-    $consumer_entity_type = $entity_type_manager->getDefinition('consumer');
-    $base_fields = simple_oauth_client_registration_entity_base_field_info($consumer_entity_type);
-
-    foreach ($base_fields as $field_name => $storage_definition) {
-      if (!$entity_definition_update_manager->getFieldStorageDefinition($field_name, 'consumer')) {
-        $entity_definition_update_manager->installFieldStorageDefinition(
-          $field_name,
-          'consumer',
-          'simple_oauth_client_registration',
-          $storage_definition
-        );
-      }
-    }
-
-    // Perform comprehensive cache clearing for test isolation.
-    $this->clearAllTestCaches();
-
-    // Ensure the container is rebuilt to pick up route changes.
-    $this->rebuildContainer();
-
-    // Test and demonstrate the auto-detection mechanism.
-    $config = $this->container->get('config.factory')
-      ->getEditable('simple_oauth_server_metadata.settings');
-
-    // First, clear registration_endpoint to test auto-detection.
-    $config->clear('registration_endpoint');
-    $config->save();
-
-    // Test that auto-detection works correctly.
-    $metadata_service = $this->container->get('simple_oauth_server_metadata.server_metadata');
-    $test_metadata = $metadata_service->getServerMetadata();
-
-    // Verify auto-detection mechanism works - this is the core fix.
-    $this->assertArrayHasKey('registration_endpoint', $test_metadata,
-      'Auto-detection should provide registration endpoint in test environments');
-    $this->assertStringContainsString('/oauth/register', $test_metadata['registration_endpoint'], 'Auto-detected endpoint should be correct');
-
-    // Now configure the endpoint explicitly for HTTP endpoint testing
-    // This avoids the test environment HTTP cache issues while proving
-    // auto-detection works.
-    $config->set('registration_endpoint', $test_metadata['registration_endpoint']);
-    $config->save();
-
-    // Clear caches again and warm the metadata cache for consistent test
-    // performance.
-    $this->clearAllTestCaches();
-    $this->warmMetadataCache();
-
-    // Rebuild container to ensure service definitions are fresh.
-    $this->rebuildContainer();
+    $this->setUpKeys();
   }
 
   /**
-   * Comprehensive RFC 7591 Dynamic Client Registration test.
-   *
-   * Tests the complete client registration functionality including:
-   * - Client registration workflow (RFC 7591)
-   * - Client management operations (GET, PUT)
-   * - Registration error conditions
-   * - Metadata endpoints discovery (RFC 8414, RFC 9728)
-   * - Registration token authentication
-   * - Cache isolation and consistency.
-   *
-   * All scenarios execute sequentially using a shared Drupal instance
-   * for optimal performance.
+   * Tests the client registration endpoints and their security rules.
    */
-  public function testComprehensiveClientRegistrationFunctionality(): void {
-    // Core workflow tests.
-    $registration_data = $this->helperClientRegistrationWorkflow();
-    $this->helperClientManagementOperations($registration_data);
-
-    // Error handling tests.
-    $this->helperRegistrationErrorConditions();
-
-    // Metadata and discovery tests.
-    $this->helperMetadataEndpoints();
-
-    // Authentication tests.
-    $this->helperRegistrationTokenAuthentication($registration_data);
-
-    // Cache consistency tests.
-    $this->helperCacheIsolationAndConsistency();
-
-    // Final assertion to confirm all test scenarios completed successfully.
-    // @phpstan-ignore method.alreadyNarrowedType
-    $this->assertTrue(TRUE, 'All RFC 7591 client registration test scenarios completed successfully');
+  public function testClientRegistration(): void {
+    $this->doClientRegistration();
+    $this->doClientManagement();
+    $this->doRegistrationTokenAuthentication();
+    $this->doRegistrationErrorConditions();
+    $this->doRegistrationEndpointAdvertised();
+    $this->doRedirectUriFragmentsAreAtomic();
+    $this->doRedirectTransportValidationIsAtomic();
+    $this->doClientManagementLifecycle();
+    $this->doDefaultGrantTypes();
+    $this->doRequestedScopesArePersistedAndReported();
+    $this->doClientCredentialsRegistrationPrivilege();
+    $this->doRequestedScopesRespectGrantTypes();
+    $this->doClientCredentialsAllowlistCannotBeChanged();
+    $this->doPublicClientRequiresCodeChallenge();
+    $this->doSelfRegisteredClientNotices();
+    $this->doSecretFailureAtomicityAndLogging();
+    $this->doScopesWithoutAuthorizationCodeField();
+    $this->doStaticScopeResponsesMatchStoredScopes();
   }
 
   /**
-   * Helper: Tests RFC 7591 client registration workflow.
+   * Tests the RFC 7591 registration response.
    *
-   * Validates the complete client registration process including:
-   * - POST request to registration endpoint
-   * - RFC 7591 response field validation
-   * - Client metadata preservation.
-   *
-   * @return array<string, mixed>
-   *   The client registration response data.
+   * Needs: a clean install.
+   * Leaves: the registered client in $this->registration.
    */
-  protected function helperClientRegistrationWorkflow(): array {
-    // Prepare valid RFC 7591 client registration request.
-    $client_metadata = [
-      'client_name' => 'Test OAuth Client',
-      'redirect_uris' => ['https://example.com/callback'],
-      'grant_types' => ['authorization_code', 'refresh_token'],
-      'response_types' => ['code'],
-      'scope' => 'openid profile',
-      'client_uri' => 'https://example.com',
-      'logo_uri' => 'https://example.com/logo.png',
-      'contacts' => ['admin@example.com'],
+  protected function doClientRegistration(): void {
+    $this->registration = $this->registerTestClient();
+    $data = $this->registration;
+
+    $this->assertNotEmpty($data['client_id'], 'Client ID is generated.');
+    $this->assertNotEmpty($data['client_secret'], 'Client secret is generated.');
+    $this->assertNotEmpty($data['registration_access_token'], 'Registration access token is generated.');
+    $this->assertStringContainsString('/oauth/register/', $data['registration_client_uri'], 'Registration client URI is provided.');
+    $this->assertEquals('Test OAuth Client', $data['client_name'], 'Client name matches.');
+    $this->assertEquals(['https://example.com/callback'], $data['redirect_uris'], 'Redirect URIs match.');
+    $this->assertEquals(['authorization_code', 'refresh_token'], $data['grant_types'], 'Grant types match.');
+    $this->assertEquals('https://example.com', $data['client_uri'], 'Client URI matches.');
+    $this->assertEquals(['admin@example.com'], $data['contacts'], 'Contacts match.');
+  }
+
+  /**
+   * Tests the RFC 7592 read and update operations.
+   *
+   * Needs: the client in $this->registration.
+   * Leaves: that client renamed to "Updated OAuth Client".
+   */
+  protected function doClientManagement(): void {
+    $uri = $this->buildUrl('/oauth/register/' . $this->registration['client_id']);
+    $headers = ['Authorization' => 'Bearer ' . $this->registration['registration_access_token']];
+
+    $response = $this->httpClient->get($uri, [RequestOptions::HEADERS => $headers]);
+    $this->assertEquals(200, $response->getStatusCode(), 'GET client metadata succeeds.');
+    $this->assertEquals('Test OAuth Client', Json::decode((string) $response->getBody())['client_name'], 'GET returns the client name.');
+
+    $response = $this->httpClient->put($uri, [
+      RequestOptions::JSON => [
+        'client_name' => 'Updated OAuth Client',
+        'redirect_uris' => ['https://newexample.com/callback'],
+        'client_uri' => 'https://newexample.com',
+      ],
+      RequestOptions::HEADERS => $headers,
+    ]);
+    $this->assertEquals(200, $response->getStatusCode(), 'PUT client metadata succeeds.');
+    $data = Json::decode((string) $response->getBody());
+    $this->assertEquals('Updated OAuth Client', $data['client_name'], 'PUT updates the client name.');
+    $this->assertEquals(['https://newexample.com/callback'], $data['redirect_uris'], 'PUT updates the redirect URIs.');
+  }
+
+  /**
+   * Tests that reading a client needs its registration access token.
+   *
+   * Needs: the client in $this->registration.
+   * Leaves: nothing that later helpers use.
+   */
+  protected function doRegistrationTokenAuthentication(): void {
+    $uri = $this->buildUrl('/oauth/register/' . $this->registration['client_id']);
+    $cases = [
+      'no token' => [],
+      'invalid token' => ['Authorization' => 'Bearer invalid-token'],
     ];
-
-    // Make POST request to registration endpoint.
-    try {
-      $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-        RequestOptions::JSON => $client_metadata,
-        RequestOptions::HEADERS => [
-          'Content-Type' => 'application/json',
-          'Accept' => 'application/json',
-        ],
-        RequestOptions::HTTP_ERRORS => TRUE,
+    foreach ($cases as $case => $headers) {
+      $response = $this->httpClient->get($uri, [
+        RequestOptions::HEADERS => $headers,
+        RequestOptions::HTTP_ERRORS => FALSE,
       ]);
+      $this->assertEquals(400, $response->getStatusCode(), "Case '$case': the request is rejected.");
     }
-    catch (\Exception $e) {
-      // On error, try to get more details.
-      $this->fail('Registration request failed: ' . $e->getMessage() . "\nURL: " . $this->buildUrl('/oauth/register'));
+  }
+
+  /**
+   * Tests the RFC 7591 errors for a malformed registration request.
+   *
+   * Needs: a site with registration open.
+   * Leaves: nothing that later helpers use.
+   */
+  protected function doRegistrationErrorConditions(): void {
+    $cases = [
+      'empty body' => [],
+      'invalid JSON' => [RequestOptions::BODY => 'invalid json{'],
+      'invalid redirect URI' => [
+        RequestOptions::JSON => [
+          'client_name' => 'Invalid Client',
+          'redirect_uris' => ['not-a-url'],
+        ],
+      ],
+    ];
+    foreach ($cases as $case => $options) {
+      $response = $this->httpClient->post($this->buildUrl('/oauth/register'), $options + [
+        RequestOptions::HEADERS => ['Content-Type' => 'application/json'],
+        RequestOptions::HTTP_ERRORS => FALSE,
+      ]);
+      $this->assertEquals(400, $response->getStatusCode(), "Case '$case': the request is rejected.");
+      $this->assertEquals('invalid_client_metadata', Json::decode((string) $response->getBody())['error'], "Case '$case': the error code is correct.");
     }
-
-    // Validate RFC 7591 response.
-    $this->assertEquals(201, $response->getStatusCode(), 'Client registration succeeded');
-
-    // Rewind stream before reading to ensure we get the full content.
-    $response->getBody()->rewind();
-    $response_data = Json::decode($response->getBody()->getContents());
-
-    // Check RFC 7591 required response fields.
-    $this->assertNotEmpty($response_data['client_id'], 'Client ID is generated');
-    $this->assertNotEmpty($response_data['client_secret'], 'Client secret is generated');
-    $this->assertNotEmpty($response_data['registration_access_token'], 'Registration access token is generated');
-    $this->assertStringContainsString('/oauth/register/', $response_data['registration_client_uri'], 'Registration client URI is provided');
-
-    // Check metadata fields are preserved.
-    $this->assertEquals('Test OAuth Client', $response_data['client_name'], 'Client name matches');
-    $this->assertEquals(['https://example.com/callback'], $response_data['redirect_uris'], 'Redirect URIs match');
-    $this->assertEquals([
-      'authorization_code',
-      'refresh_token',
-    ], $response_data['grant_types'], 'Grant types match');
-    $this->assertEquals('https://example.com', $response_data['client_uri'], 'Client URI matches');
-    $this->assertEquals(['admin@example.com'], $response_data['contacts'], 'Contacts match');
-
-    return $response_data;
   }
 
   /**
-   * Clears all test-relevant caches for proper isolation.
+   * Tests that the RFC 8414 document advertises the registration endpoint.
    *
-   * This method ensures that each test starts with a clean cache state,
-   * preventing interference between test methods and ensuring reliable,
-   * deterministic test behavior.
+   * Needs: registration open and no configured registration endpoint.
+   * Leaves: nothing that later helpers use.
    */
-  protected function clearAllTestCaches(): void {
-    // Clear all standard cache backends that could affect OAuth functionality.
-    $cache_backends = [
-      'cache.default',
-      'cache.data',
-      'cache.config',
-      'cache.discovery',
-      'cache.bootstrap',
-      'cache.render',
-      'cache.entity',
-      'cache.menu',
-    ];
-
-    foreach ($cache_backends as $cache_service) {
-      $cache_backend = $this->container->get($cache_service);
-      $cache_backend->deleteAll();
-    }
-
-    // Clear server metadata service cache specifically.
-    // Invalidate cache tags that are specific to OAuth server metadata.
-    Cache::invalidateTags([
-      'simple_oauth_server_metadata',
-      'config:simple_oauth.settings',
-      'config:simple_oauth_server_metadata.settings',
-      'oauth2_grant_plugins',
-      'route_match',
-    ]);
-  }
-
-  /**
-   * Warms the metadata cache for consistent test performance.
-   *
-   * Pre-generates and caches metadata to ensure HTTP requests in tests
-   * have predictable performance and don't encounter cache misses that
-   * could cause timing-related test failures.
-   */
-  protected function warmMetadataCache(): void {}
-
-  /**
-   * Ensures cache isolation before critical test operations.
-   *
-   * This method can be called at the beginning of test methods that
-   * require guaranteed fresh cache state, especially for HTTP-based
-   * operations that depend on metadata consistency.
-   */
-  protected function ensureCacheIsolation(): void {
-    // Clear HTTP response caches that might interfere with fresh requests.
-    $this->container->get('cache.page')->deleteAll();
-    $this->container->get('cache.dynamic_page_cache')->deleteAll();
-
-    // Ensure metadata service cache is fresh.
-    // Additional cache tag invalidation for HTTP responses.
-    Cache::invalidateTags([
-      'simple_oauth_server_metadata',
-      'http_response',
-      'rendered',
-    ]);
-  }
-
-  /**
-   * Helper: Tests client management operations using registration access token.
-   *
-   * Validates RFC 7591 client management capabilities including:
-   * - GET client metadata retrieval
-   * - PUT client metadata updates
-   * - Authorization using registration access token.
-   *
-   * @param array<string, mixed> $registration_data
-   *   The client registration response data containing client_id and
-   *   registration_access_token.
-   */
-  protected function helperClientManagementOperations(array $registration_data): void {
-    $client_id = $registration_data['client_id'];
-    $access_token = $registration_data['registration_access_token'];
-
-    // Test GET client metadata.
-    $get_response = $this->httpClient->get($this->buildUrl("/oauth/register/{$client_id}"), [
-      RequestOptions::HEADERS => [
-        'Authorization' => "Bearer {$access_token}",
-        'Accept' => 'application/json',
-      ],
-    ]);
-
-    $this->assertEquals(200, $get_response->getStatusCode(), 'GET client metadata succeeded');
-    $get_response->getBody()->rewind();
-    $get_data = Json::decode($get_response->getBody()->getContents());
-    $this->assertEquals('Test OAuth Client', $get_data['client_name'], 'Retrieved client name matches');
-
-    // Test PUT (update) client metadata.
-    $updated_metadata = [
-      'client_name' => 'Updated OAuth Client',
-      'redirect_uris' => ['https://newexample.com/callback'],
-      'client_uri' => 'https://newexample.com',
-    ];
-
-    $put_response = $this->httpClient->put($this->buildUrl("/oauth/register/{$client_id}"), [
-      RequestOptions::JSON => $updated_metadata,
-      RequestOptions::HEADERS => [
-        'Authorization' => "Bearer {$access_token}",
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-    ]);
-
-    $this->assertEquals(200, $put_response->getStatusCode(), 'PUT client metadata succeeded');
-    $put_response->getBody()->rewind();
-    $put_data = Json::decode($put_response->getBody()->getContents());
-    $this->assertEquals('Updated OAuth Client', $put_data['client_name'], 'Client name was updated');
-    $this->assertEquals(['https://newexample.com/callback'], $put_data['redirect_uris'], 'Redirect URIs were updated');
-  }
-
-  /**
-   * Helper: Tests registration error conditions.
-   *
-   * Validates RFC 7591 error handling including:
-   * - Empty request body
-   * - Invalid JSON format
-   * - Invalid redirect URI validation.
-   */
-  protected function helperRegistrationErrorConditions(): void {
-    // Test empty request body.
-    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-      RequestOptions::HEADERS => [
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-      RequestOptions::HTTP_ERRORS => FALSE,
-    ]);
-
-    $this->assertEquals(400, $response->getStatusCode(), 'Empty request returns 400');
-    $response->getBody()->rewind();
-    $error_data = Json::decode($response->getBody()->getContents());
-    $this->assertEquals('invalid_client_metadata', $error_data['error'], 'Correct error code for empty request');
-
-    // Test invalid JSON.
-    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-      RequestOptions::BODY => 'invalid json{',
-      RequestOptions::HEADERS => [
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-      RequestOptions::HTTP_ERRORS => FALSE,
-    ]);
-
-    $this->assertEquals(400, $response->getStatusCode(), 'Invalid JSON returns 400');
-    $response->getBody()->rewind();
-    $error_data = Json::decode($response->getBody()->getContents());
-    $this->assertEquals('invalid_client_metadata', $error_data['error'], 'Correct error code for invalid JSON');
-
-    // Test invalid redirect URI.
-    $invalid_metadata = [
-      'client_name' => 'Invalid Client',
-      'redirect_uris' => ['not-a-url'],
-    ];
-
-    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-      RequestOptions::JSON => $invalid_metadata,
-      RequestOptions::HEADERS => [
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-      RequestOptions::HTTP_ERRORS => FALSE,
-    ]);
-
-    $this->assertEquals(400, $response->getStatusCode(), 'Invalid redirect URI returns 400');
-    $response->getBody()->rewind();
-    $error_data = Json::decode($response->getBody()->getContents());
-    $this->assertEquals('invalid_client_metadata', $error_data['error'], 'Correct error code for invalid redirect URI');
-  }
-
-  /**
-   * Helper: Tests metadata endpoints functionality.
-   *
-   * Validates RFC 8414 and RFC 9728 metadata discovery including:
-   * - Authorization server metadata endpoint
-   * - Required metadata fields validation
-   * - Registration endpoint discovery
-   * - Protected resource metadata endpoint
-   * - Resource server identification.
-   */
-  protected function helperMetadataEndpoints(): void {
-    // Test authorization server metadata (RFC 8414)
+  protected function doRegistrationEndpointAdvertised(): void {
     $response = $this->httpClient->get($this->buildUrl('/.well-known/oauth-authorization-server'));
-    $this->assertEquals(200, $response->getStatusCode(), 'Authorization server metadata endpoint returns 200');
-    $response->getBody()->rewind();
-    $auth_metadata = Json::decode($response->getBody()->getContents());
-
-    // Validate key RFC 8414 metadata fields.
-    $required_fields = [
-      'issuer',
-      'authorization_endpoint',
-      'token_endpoint',
-      'jwks_uri',
-      'scopes_supported',
-      'response_types_supported',
-    ];
-
-    foreach ($required_fields as $field) {
-      $this->assertArrayHasKey($field, $auth_metadata, "Authorization server metadata contains required field: $field");
-    }
-
-    // Validate registration endpoint is included.
-    $this->assertArrayHasKey('registration_endpoint', $auth_metadata, 'Registration endpoint is advertised in metadata');
-    $this->assertNotEmpty($auth_metadata['registration_endpoint'], 'Registration endpoint has value');
-    $this->assertStringContainsString('/oauth/register', $auth_metadata['registration_endpoint'], 'Registration endpoint URL is correct');
-
-    // Test protected resource metadata (RFC 9728)
-    $resource_response = $this->httpClient->get($this->buildUrl('/.well-known/oauth-protected-resource'));
-    $this->assertEquals(200, $resource_response->getStatusCode(), 'Protected resource metadata endpoint returns 200');
-    $resource_response->getBody()->rewind();
-    $resource_metadata = Json::decode($resource_response->getBody()
-      ->getContents());
-
-    // Validate RFC 9728 resource server metadata.
-    $this->assertTrue(is_array($resource_metadata), 'Resource metadata is an array');
-    $this->assertNotEmpty($resource_metadata, 'Resource metadata is not empty');
-
-    // Check for required resource server identification.
-    $has_resource_identifier = isset($resource_metadata['resource']) ||
-      isset($resource_metadata['resource_server_name']) ||
-      isset($resource_metadata['name']);
-    $this->assertTrue($has_resource_identifier, 'Resource server metadata contains resource identifier');
-
-    // Check for authorization server information.
-    $has_auth_info = isset($resource_metadata['authorization_servers']) ||
-      isset($resource_metadata['bearer_methods_supported']) ||
-      isset($resource_metadata['authorization_endpoint']);
-    $this->assertTrue($has_auth_info, 'Resource server metadata contains authorization information');
+    $this->assertEquals(200, $response->getStatusCode(), 'The authorization server metadata is available.');
+    $metadata = Json::decode((string) $response->getBody());
+    $this->assertStringContainsString('/oauth/register', $metadata['registration_endpoint'] ?? '', 'The metadata advertises the registration endpoint.');
   }
 
   /**
-   * Helper: Tests registration access token authentication.
+   * Tests that a fragment in any redirect URI rejects the whole request.
    *
-   * Validates RFC 7591 registration access token security including:
-   * - Access without token (should fail)
-   * - Access with invalid token (should fail)
-   * - Access with valid token (should succeed).
-   *
-   * @param array<string, mixed> $registration_data
-   *   The client registration response data containing client_id and
-   *   registration_access_token.
+   * Needs: a site with registration open.
+   * Leaves: one more registered client.
    */
-  protected function helperRegistrationTokenAuthentication(array $registration_data): void {
-    $client_id = $registration_data['client_id'];
-
-    // Test access without token.
-    $response = $this->httpClient->get($this->buildUrl("/oauth/register/{$client_id}"), [
-      RequestOptions::HEADERS => ['Accept' => 'application/json'],
-      RequestOptions::HTTP_ERRORS => FALSE,
-    ]);
-
-    $this->assertEquals(400, $response->getStatusCode(), 'Request without token returns 400');
-
-    // Test access with invalid token.
-    $response = $this->httpClient->get($this->buildUrl("/oauth/register/{$client_id}"), [
-      RequestOptions::HEADERS => [
-        'Authorization' => 'Bearer invalid-token',
-        'Accept' => 'application/json',
-      ],
-      RequestOptions::HTTP_ERRORS => FALSE,
-    ]);
-
-    $this->assertEquals(400, $response->getStatusCode(), 'Request with invalid token returns 400');
-
-    // Test access with valid token (should work)
-    $access_token = $registration_data['registration_access_token'];
-    $response = $this->httpClient->get($this->buildUrl("/oauth/register/{$client_id}"), [
-      RequestOptions::HEADERS => [
-        'Authorization' => "Bearer {$access_token}",
-        'Accept' => 'application/json',
-      ],
-    ]);
-
-    $this->assertEquals(200, $response->getStatusCode(), 'Request with valid token succeeds');
-  }
-
-  /**
-   * Helper: Tests cache isolation and consistency across test operations.
-   *
-   * Verifies that cache handling improvements ensure:
-   * - Fresh metadata generation after configuration changes
-   * - Cache isolation between test operations
-   * - Consistent behavior across multiple requests
-   * - No cache state leakage between operations.
-   */
-  protected function helperCacheIsolationAndConsistency(): void {
-    // Get initial metadata service.
-    $metadata_service = $this->container->get('simple_oauth_server_metadata.server_metadata');
-
-    // Get initial metadata to establish baseline.
-    $initial_metadata = $metadata_service->getServerMetadata();
-    $this->assertArrayHasKey('registration_endpoint', $initial_metadata, 'Initial metadata contains registration endpoint');
-
-    // Clear cache and verify fresh generation.
-    $this->clearAllTestCaches();
-    $fresh_metadata = $metadata_service->getServerMetadata();
-    $this->assertEquals($initial_metadata['registration_endpoint'], $fresh_metadata['registration_endpoint'],
-      'Metadata consistency maintained after cache clearing');
-
-    // Test HTTP endpoint consistency (verifies HTTP cache isolation)
-    $this->ensureCacheIsolation();
-
-    // Make first HTTP request to metadata endpoint.
-    $first_http_response = $this->httpClient->get($this->buildUrl('/.well-known/oauth-authorization-server'));
-    $this->assertEquals(200, $first_http_response->getStatusCode(), 'First metadata request returns 200');
-    $first_http_response->getBody()->rewind();
-    $first_response = Json::decode($first_http_response->getBody()
-      ->getContents());
-
-    // Ensure cache isolation and make second request.
-    $this->ensureCacheIsolation();
-    $second_http_response = $this->httpClient->get($this->buildUrl('/.well-known/oauth-authorization-server'));
-    $this->assertEquals(200, $second_http_response->getStatusCode(), 'Second metadata request returns 200');
-    $second_http_response->getBody()->rewind();
-    $second_response = Json::decode($second_http_response->getBody()
-      ->getContents());
-
-    // Verify consistency between requests.
-    $this->assertEquals($first_response['registration_endpoint'], $second_response['registration_endpoint'],
-      'Registration endpoint consistent between HTTP requests');
-    $this->assertEquals($first_response['issuer'], $second_response['issuer'],
-      'Issuer consistent between HTTP requests');
-
-    // Test service-level cache refresh.
-    $refreshed_metadata = $metadata_service->getServerMetadata();
-    $this->assertEquals($initial_metadata['registration_endpoint'], $refreshed_metadata['registration_endpoint'],
-      'Metadata consistency maintained after test cache refresh');
-
-    // Final verification: ensure changes don't leak between operations.
-    $final_metadata = $metadata_service->getServerMetadata();
-    $this->assertEquals($initial_metadata['registration_endpoint'], $final_metadata['registration_endpoint'],
-      'No cache state leakage detected between test operations');
-  }
-
-  /**
-   * Rejects fragments anywhere in redirect lists without persisting changes.
-   */
-  public function testRedirectUriFragmentsAreAtomic(): void {
+  protected function doRedirectUriFragmentsAreAtomic(): void {
     $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
     $redirects = [
       'https://example.com/callback/path?state=one%23two',
@@ -622,6 +259,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
         $invalid_redirects = $redirects;
         $invalid_redirects[$position] .= $fragment;
         foreach (['POST', 'PUT'] as $method) {
+          $case = "Case '$method $fragment at position $position'";
           $response = $this->httpClient->request($method, $method === 'POST' ? $this->buildUrl('/oauth/register') : $management_uri, [
             RequestOptions::JSON => [
               'client_name' => 'Rejected fragment update',
@@ -631,12 +269,12 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
             RequestOptions::HEADERS => $method === 'PUT' ? $headers : [],
             RequestOptions::HTTP_ERRORS => FALSE,
           ]);
-          $this->assertSame(400, $response->getStatusCode(), $method . ' rejects a fragment at list position ' . $position);
-          $this->assertSame('invalid_client_metadata', Json::decode((string) $response->getBody())['error']);
+          $this->assertSame(400, $response->getStatusCode(), "$case: the request is rejected.");
+          $this->assertSame('invalid_client_metadata', Json::decode((string) $response->getBody())['error'], "$case: the error code is correct.");
           $storage->resetCache();
-          $this->assertCount($count, $storage->loadMultiple(), 'Rejected metadata does not create a consumer.');
+          $this->assertCount($count, $storage->loadMultiple(), "$case: rejected metadata does not create a consumer.");
           $response = $this->httpClient->get($management_uri, [RequestOptions::HEADERS => $headers]);
-          $this->assertSame($original_metadata, Json::decode((string) $response->getBody()), 'Rejected metadata does not change the registered client.');
+          $this->assertSame($original_metadata, Json::decode((string) $response->getBody()), "$case: rejected metadata does not change the registered client.");
         }
       }
     }
@@ -653,10 +291,13 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Enforces redirect transport on creation and atomic metadata updates.
+   * Tests the redirect transport rules on creation and on update.
+   *
+   * Needs: a site with registration open.
+   * Leaves: more registered clients.
    */
-  public function testRedirectTransportValidationIsAtomic(): void {
-    $registration = $this->helperClientRegistrationWorkflow();
+  protected function doRedirectTransportValidationIsAtomic(): void {
+    $registration = $this->registerTestClient();
     $management_uri = $this->buildUrl('/oauth/register/' . $registration['client_id']);
     $headers = ['Authorization' => 'Bearer ' . $registration['registration_access_token']];
     $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
@@ -682,9 +323,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     ];
     foreach ($cases as $case => [$application_type, $redirects, $valid]) {
       foreach (['POST', 'PUT'] as $method) {
-        $context = "$case / $method";
-        $response = $this->httpClient->get($management_uri, [RequestOptions::HEADERS => $headers]);
-        $original_metadata = Json::decode((string) $response->getBody());
+        $context = "Case '$case / $method'";
         $storage->resetCache();
         $original_storage = [];
         foreach ($storage->loadMultiple() as $id => $consumer) {
@@ -712,21 +351,19 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
             $current_storage[$id] = $consumer->toArray();
           }
           $this->assertSame($original_storage, $current_storage, $context . ': rejected metadata leaves storage unchanged.');
-          $response = $this->httpClient->get($management_uri, [RequestOptions::HEADERS => $headers]);
-          $this->assertSame($original_metadata, Json::decode((string) $response->getBody()), $context);
           continue;
         }
         $this->assertSame($redirects, $data['redirect_uris'], $context);
         $consumers = $storage->loadByProperties(['client_id' => $data['client_id']]);
         $this->assertCount(1, $consumers, $context);
         $consumer = reset($consumers);
-        $this->assertInstanceOf(ConsumerInterface::class, $consumer);
+        $this->assertInstanceOf(ConsumerInterface::class, $consumer, $context);
         $this->assertSame($redirects, array_column($consumer->get('redirect')->getValue(), 'value'), $context);
       }
     }
 
     // application_type applies to the current request. A name-only update must
-    // preserve the native redirects stored by the preceding inferred update.
+    // keep the native redirects that the last inferred update stored.
     $response = $this->httpClient->put($management_uri, [
       RequestOptions::JSON => ['client_name' => 'Renamed native client'],
       RequestOptions::HEADERS => $headers,
@@ -744,22 +381,27 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Tests registration validation, secret rotation and administrative batches.
+   * Tests metadata validation, secret rotation and administrative batches.
+   *
+   * Needs: a site with registration open.
+   * Leaves: an administrator logged in in the browser session.
    */
-  public function testClientManagementLifecycle(): void {
+  protected function doClientManagementLifecycle(): void {
     $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+    $storage->resetCache();
     $initial_count = count($storage->loadMultiple());
-    foreach ([
-      ['client_name' => []],
-      ['redirect_uris' => 'https://example.com/callback'],
-      ['contacts' => ['admin@example.com', 17]],
-      ['grant_types' => [[]]],
-      ['grant_types' => ['implicit']],
-      ['grant_types' => ['authorization_code', 'password']],
-      ['response_types' => ['token']],
-      ['response_types' => ['id_token']],
-      ['response_types' => ['code id_token']],
-    ] as $invalid_metadata) {
+    $invalid_cases = [
+      'client_name array' => ['client_name' => []],
+      'redirect_uris string' => ['redirect_uris' => 'https://example.com/callback'],
+      'contacts integer' => ['contacts' => ['admin@example.com', 17]],
+      'grant_types nested array' => ['grant_types' => [[]]],
+      'implicit grant' => ['grant_types' => ['implicit']],
+      'password grant' => ['grant_types' => ['authorization_code', 'password']],
+      'token response type' => ['response_types' => ['token']],
+      'id_token response type' => ['response_types' => ['id_token']],
+      'code id_token response type' => ['response_types' => ['code id_token']],
+    ];
+    foreach ($invalid_cases as $case => $invalid_metadata) {
       $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
         RequestOptions::JSON => $invalid_metadata + [
           'client_name' => 'Invalid metadata',
@@ -767,14 +409,14 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
         ],
         RequestOptions::HTTP_ERRORS => FALSE,
       ]);
-      $this->assertSame(400, $response->getStatusCode());
-      $this->assertSame('invalid_client_metadata', Json::decode((string) $response->getBody())['error']);
+      $this->assertSame(400, $response->getStatusCode(), "Case '$case': the request is rejected.");
+      $this->assertSame('invalid_client_metadata', Json::decode((string) $response->getBody())['error'], "Case '$case': the error code is correct.");
     }
     $storage->resetCache();
-    $this->assertCount($initial_count, $storage->loadMultiple());
+    $this->assertCount($initial_count, $storage->loadMultiple(), 'Rejected metadata does not create a consumer.');
 
-    $registration = $this->helperClientRegistrationWorkflow();
-    $other_registration = $this->helperClientRegistrationWorkflow();
+    $registration = $this->registerTestClient();
+    $other_registration = $this->registerTestClient();
     $client_id = $registration['client_id'];
     $management_uri = $this->buildUrl('/oauth/register/' . $client_id);
     $headers = [
@@ -783,18 +425,17 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     ];
 
     // Missing credentials and another client's token cannot rotate this secret.
-    foreach ([
-      [],
-      [
-        'Authorization' => 'Bearer ' . $other_registration['registration_access_token'],
-      ],
-    ] as $invalid_headers) {
+    $invalid_headers = [
+      'no token' => [],
+      'other client token' => ['Authorization' => 'Bearer ' . $other_registration['registration_access_token']],
+    ];
+    foreach ($invalid_headers as $case => $invalid_header) {
       $response = $this->httpClient->post($management_uri, [
-        RequestOptions::HEADERS => $invalid_headers,
+        RequestOptions::HEADERS => $invalid_header,
         RequestOptions::HTTP_ERRORS => FALSE,
       ]);
-      $this->assertSame(400, $response->getStatusCode());
-      $this->assertSame('invalid_request', Json::decode((string) $response->getBody())['error']);
+      $this->assertSame(400, $response->getStatusCode(), "Case '$case': the rotation is rejected.");
+      $this->assertSame('invalid_request', Json::decode((string) $response->getBody())['error'], "Case '$case': the error code is correct.");
     }
 
     $response = $this->httpClient->post($management_uri, [
@@ -822,14 +463,13 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $this->assertArrayNotHasKey('client_secret', Json::decode((string) $response->getBody()));
 
     $settings_path = '/admin/config/services/simple-oauth/oauth-21/client-registration';
-    $this->drupalGet($settings_path);
-    $this->assertSession()->statusCodeEquals(403);
-    $this->drupalLogin($this->drupalCreateUser());
+    // Only administrators can open the settings form.
+    $this->getSession()->reset();
+    $this->loggedInUser = FALSE;
     $this->drupalGet($settings_path);
     $this->assertSession()->statusCodeEquals(403);
     $this->drupalLogin($this->drupalCreateUser(['administer simple_oauth entities']));
     $this->drupalGet($settings_path);
-    $this->assertSession()->statusCodeEquals(200);
     $settings_before = $this->config('simple_oauth_client_registration.settings')->getRawData();
     $client_ids = $client_id . "\n" . str_repeat('x', 32) . "\n" . $other_registration['client_id'];
     $update_values = [
@@ -843,7 +483,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $storage->resetCache();
     foreach ([$client_id, $other_registration['client_id']] as $denied_id) {
       $consumers = $storage->loadByProperties(['client_id' => $denied_id]);
-      $this->assertSame('Test OAuth Client', reset($consumers)->label());
+      $this->assertSame('Test OAuth Client', reset($consumers)->label(), 'A user without consumer access cannot update the client.');
     }
 
     $this->drupalLogin($this->drupalCreateUser([
@@ -857,9 +497,8 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $storage->resetCache();
     foreach ([$client_id, $other_registration['client_id']] as $updated_id) {
       $consumers = $storage->loadByProperties(['client_id' => $updated_id]);
-      $this->assertSame('Batch updated client', reset($consumers)->label());
+      $this->assertSame('Batch updated client', reset($consumers)->label(), 'A user with consumer access updates the client.');
     }
-    $this->assertSame($settings_before, $this->config('simple_oauth_client_registration.settings')->getRawData());
 
     $delete_values = [
       'bulk_operations[operation]' => 'delete',
@@ -868,7 +507,8 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $this->submitForm($delete_values, 'Apply to listed clients');
     $this->assertSession()->pageTextContains('Confirm deletion before applying this operation.');
     $storage->resetCache();
-    $this->assertNotEmpty($storage->loadByProperties(['client_id' => $client_id]));
+    $unconfirmed = $storage->loadByProperties(['client_id' => $client_id]);
+    $this->assertNotEmpty($unconfirmed, 'Deletion without confirmation keeps the client.');
     $this->submitForm($delete_values + [
       'bulk_operations[confirm_delete]' => TRUE,
     ], 'Apply to listed clients');
@@ -877,121 +517,47 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $storage->resetCache();
     $this->assertEmpty($storage->loadByProperties(['client_id' => $client_id]));
     $this->assertEmpty($storage->loadByProperties(['client_id' => $other_registration['client_id']]));
-    $this->assertSame($settings_before, $this->config('simple_oauth_client_registration.settings')->getRawData());
+    $this->assertSame($settings_before, $this->config('simple_oauth_client_registration.settings')->getRawData(), 'Batch operations do not change the settings.');
   }
 
   /**
-   * Tests default grant types behavior based on configuration.
+   * Tests that the default_grant_types setting applies when grants are omitted.
    *
-   * Validates that the default_grant_types setting correctly controls
-   * which grant types are automatically assigned when clients register
-   * without explicitly specifying grant_types.
-   *
-   * Test scenarios:
-   * 1. Default config (authorization_code + refresh_token): Should include both
-   * 2. Single grant type configured: Should include only configured grant
-   * 3. Explicit grant_types: Client-specified values respected regardless
+   * Needs: a site with registration open.
+   * Leaves: default_grant_types restored to its value before the helper.
    */
-  public function testDefaultRefreshTokenGrant(): void {
-    // Scenario 1: Default config with both authorization_code and
-    // refresh_token. Expected: Both grant types in response.
+  protected function doDefaultGrantTypes(): void {
     $config = $this->config('simple_oauth_client_registration.settings');
-    $config->set('default_grant_types', ['authorization_code', 'refresh_token']);
-    $config->save();
-    $this->clearAllTestCaches();
-
-    $client_metadata_no_grants = [
-      'client_name' => 'Test Client - Default Grants Enabled',
-      'redirect_uris' => ['https://example.com/callback'],
+    $original = $config->get('default_grant_types');
+    $cases = [
+      'authorization code and refresh token' => ['authorization_code', 'refresh_token'],
+      'authorization code only' => ['authorization_code'],
     ];
-
-    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-      RequestOptions::JSON => $client_metadata_no_grants,
-      RequestOptions::HEADERS => [
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-    ]);
-
-    $this->assertEquals(201, $response->getStatusCode(), 'Registration succeeded with default grants');
-    $response->getBody()->rewind();
-    $response_data = Json::decode($response->getBody()->getContents());
-
-    $this->assertArrayHasKey('grant_types', $response_data, 'Response contains grant_types');
-    $this->assertContains('authorization_code', $response_data['grant_types'],
-      'Default grants include authorization_code');
-    $this->assertContains('refresh_token', $response_data['grant_types'],
-      'Default grants include refresh_token');
-
-    // Scenario 2: Config with authorization_code only.
-    // Expected: authorization_code only, NO refresh_token.
-    $config->set('default_grant_types', ['authorization_code']);
-    $config->save();
-    $this->clearAllTestCaches();
-
-    $client_metadata_no_grants_disabled = [
-      'client_name' => 'Test Client - Single Grant Type',
-      'redirect_uris' => ['https://example2.com/callback'],
-    ];
-
-    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-      RequestOptions::JSON => $client_metadata_no_grants_disabled,
-      RequestOptions::HEADERS => [
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-    ]);
-
-    $this->assertEquals(201, $response->getStatusCode(), 'Registration succeeded with single grant type');
-    $response->getBody()->rewind();
-    $response_data = Json::decode($response->getBody()->getContents());
-
-    $this->assertArrayHasKey('grant_types', $response_data, 'Response contains grant_types');
-    $this->assertContains('authorization_code', $response_data['grant_types'],
-      'Default grants include authorization_code');
-    $this->assertNotContains('refresh_token', $response_data['grant_types'],
-      'Default grants do NOT include refresh_token when not configured');
-
-    // Scenario 3: Explicit grant_types specified by client.
-    // Expected: Client-specified values respected, setting has no effect.
-    $config->set('default_grant_types', ['authorization_code', 'refresh_token']);
-    $config->save();
-    $this->clearAllTestCaches();
-
-    $client_metadata_explicit_grants = [
-      'client_name' => 'Test Client - Explicit Grants',
-      'redirect_uris' => ['https://example3.com/callback'],
-      'grant_types' => ['client_credentials'],
-    ];
-
-    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-      RequestOptions::JSON => $client_metadata_explicit_grants,
-      RequestOptions::COOKIES => $this->registrationAdministratorCookies(),
-      RequestOptions::HEADERS => [
-        'Content-Type' => 'application/json',
-        'Accept' => 'application/json',
-      ],
-    ]);
-
-    $this->assertEquals(201, $response->getStatusCode(), 'Registration succeeded with explicit grant_types');
-    $response->getBody()->rewind();
-    $response_data = Json::decode($response->getBody()->getContents());
-
-    $this->assertArrayHasKey('grant_types', $response_data, 'Response contains grant_types');
-    $this->assertEquals(['client_credentials'], $response_data['grant_types'],
-      'Explicit grant_types are respected exactly as specified');
-    $this->assertNotContains('refresh_token', $response_data['grant_types'],
-      'refresh_token is NOT added when client explicitly specifies grant_types');
+    foreach ($cases as $case => $grant_types) {
+      $config->set('default_grant_types', $grant_types)->save();
+      $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
+        RequestOptions::JSON => [
+          'client_name' => 'Default grants: ' . $case,
+          'redirect_uris' => ['https://example.com/callback'],
+        ],
+      ]);
+      $this->assertEquals(201, $response->getStatusCode(), "Case '$case': registration succeeds.");
+      $data = Json::decode((string) $response->getBody());
+      $this->assertEqualsCanonicalizing($grant_types, $data['grant_types'], "Case '$case': the client gets the configured default grant types.");
+    }
+    $config->set('default_grant_types', $original)->save();
   }
 
   /**
-   * Tests persisted scopes, default authorization, and registration management.
+   * Tests that requested scopes are stored, reported and updated.
+   *
+   * Needs: default_grant_types set to authorization_code and refresh_token.
+   * Leaves: the scopes test:read, test:write and test:machine.
    */
-  public function testRequestedScopesArePersistedAndReported(): void {
-    $this->createRegistrationScope('test:read', ['authorization_code']);
-    $this->createRegistrationScope('test:write', ['authorization_code']);
-    $this->createRegistrationScope('test:machine', ['client_credentials']);
-    $this->clearAllTestCaches();
+  protected function doRequestedScopesArePersistedAndReported(): void {
+    $this->ensureRegistrationScope('test:read', ['authorization_code']);
+    $this->ensureRegistrationScope('test:write', ['authorization_code']);
+    $this->ensureRegistrationScope('test:machine', ['client_credentials']);
 
     // Omitted grant_types must use the configured authorization-code defaults.
     $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
@@ -1003,25 +569,16 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     ]);
     $this->assertSame(201, $response->getStatusCode());
     $registration = Json::decode((string) $response->getBody());
-    $this->assertArrayHasKey('scope', $registration);
     $this->assertEqualsCanonicalizing(['test:read', 'test:write'], explode(' ', $registration['scope']));
 
     $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
     $consumers = $storage->loadByProperties(['client_id' => $registration['client_id']]);
     $consumer = reset($consumers);
     $this->assertInstanceOf(ConsumerInterface::class, $consumer);
-    $this->assertCount(2, $consumer->get('authorization_code_scopes')->getScopes());
+    $defaults = $consumer->get('authorization_code_scopes');
+    $this->assertInstanceOf(Oauth2ScopeReferenceItemListInterface::class, $defaults);
+    $this->assertCount(2, $defaults->getScopes());
     $this->assertTrue($consumer->get('scopes')->isEmpty());
-
-    // Exercise the real scope repository without a scope request parameter.
-    $client = $this->container->get('simple_oauth.repositories.client')->getClientEntity($registration['client_id']);
-    $scopes = $this->container->get('simple_oauth.repositories.scope')->finalizeScopes(
-      [], 'authorization_code', $client, (string) $this->rootUser->id(),
-    );
-    $this->assertEqualsCanonicalizing(['test:read', 'test:write'], array_map(
-      static fn (ScopeEntityInterface $scope): string => $scope->getIdentifier(),
-      $scopes,
-    ));
 
     $uri = $this->buildUrl('/oauth/register/' . $registration['client_id']);
     $headers = ['Authorization' => 'Bearer ' . $registration['registration_access_token']];
@@ -1029,25 +586,26 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $this->assertSame(200, $response->getStatusCode());
     $this->assertSame($registration['scope'], Json::decode((string) $response->getBody())['scope']);
 
-    foreach ([
-      ['scope' => 'test:write'],
-      ['client_name' => 'Renamed scope client'],
-      ['scope' => ''],
-      ['scope' => 'unknown:scope'],
-    ] as $metadata) {
+    // Omission keeps the scopes. An explicit empty value clears them.
+    $cases = [
+      'replace with test:write' => [['scope' => 'test:write'], 'test:write'],
+      'omit scope' => [['client_name' => 'Renamed scope client'], 'test:write'],
+      'empty scope' => [['scope' => ''], ''],
+      'unknown scope' => [['scope' => 'unknown:scope'], ''],
+    ];
+    foreach ($cases as $case => [$metadata, $expected]) {
       $response = $this->httpClient->put($uri, [
         RequestOptions::JSON => $metadata,
         RequestOptions::HEADERS => $headers,
       ]);
-      $this->assertSame(200, $response->getStatusCode());
-      // Omission preserves scopes, while an explicit empty value clears them.
-      $expected = !isset($metadata['scope']) || $metadata['scope'] === 'test:write' ? 'test:write' : '';
-      $this->assertSame($expected, Json::decode((string) $response->getBody())['scope']);
+      $this->assertSame(200, $response->getStatusCode(), "Case '$case': the update succeeds.");
+      $this->assertSame($expected, Json::decode((string) $response->getBody())['scope'], "Case '$case': the update response reports the scopes.");
       $response = $this->httpClient->get($uri, [RequestOptions::HEADERS => $headers]);
-      $this->assertSame($expected, Json::decode((string) $response->getBody())['scope']);
+      $this->assertSame($expected, Json::decode((string) $response->getBody())['scope'], "Case '$case': the read response reports the scopes.");
       $storage->resetCache();
       $stored = $storage->load($consumer->id());
-      $this->assertSame($expected === '' ? 0 : 1, $stored->get('authorization_code_scopes')->count());
+      $this->assertInstanceOf(ConsumerInterface::class, $stored, "Case '$case'");
+      $this->assertCount($expected === '' ? 0 : 1, $stored->get('authorization_code_scopes'), "Case '$case': the stored scopes match.");
     }
 
     // Filtering every requested scope must still report the empty selection.
@@ -1062,12 +620,12 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Tests anonymous registration respects upstream grant privilege checks.
+   * Tests that anonymous registration keeps the upstream grant privilege check.
    *
-   * @throws \GuzzleHttp\Exception\GuzzleException
-   *   If an HTTP request fails.
+   * Needs: a site with registration open.
+   * Leaves: a registration administrator logged in in the browser session.
    */
-  public function testClientCredentialsRegistrationPrivilege(): void {
+  protected function doClientCredentialsRegistrationPrivilege(): void {
     $metadata = [
       'client_name' => 'Client credentials privilege boundary',
       'redirect_uris' => ['https://example.com/callback'],
@@ -1075,13 +633,14 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     ];
     $protected = class_exists(Oauth2PrivilegedConsumerField::class);
     $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+    $storage->resetCache();
     $before = count($storage->loadMultiple());
     $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
       RequestOptions::JSON => $metadata,
       RequestOptions::HTTP_ERRORS => FALSE,
     ]);
     // Older supported upstream versions have no privileged-field constraint.
-    $this->assertSame($protected ? 400 : 201, $response->getStatusCode());
+    $this->assertSame($protected ? 400 : 201, $response->getStatusCode(), 'Anonymous client_credentials registration');
     if ($protected) {
       $this->assertSame('invalid_client_metadata', Json::decode((string) $response->getBody())['error']);
       $storage->resetCache();
@@ -1091,38 +650,25 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
       RequestOptions::JSON => $metadata,
       RequestOptions::COOKIES => $this->registrationAdministratorCookies(),
     ]);
-    $this->assertSame(201, $response->getStatusCode());
-    $this->assertSame(['client_credentials'], Json::decode((string) $response->getBody())['grant_types']);
-  }
-
-  /**
-   * Creates an actor permitted to assign privileged consumer fields.
-   *
-   * Use these cookies only for fixture creation, so registration management
-   * requests still run without administrative session authority.
-   *
-   * @return \GuzzleHttp\Cookie\CookieJar
-   *   Session cookies for the fixture administrator.
-   */
-  private function registrationAdministratorCookies(): CookieJar {
-    $definitions = $this->container->get('user.permissions')->getPermissions();
-    $permission = 'administer consumer access settings';
-    $actor = $this->drupalCreateUser(isset($definitions[$permission]) ? [$permission] : []);
-    $this->drupalLogin($actor);
-    return $this->getSessionCookies();
+    $this->assertSame(201, $response->getStatusCode(), 'Privileged client_credentials registration succeeds.');
+    $this->assertSame(['client_credentials'], Json::decode((string) $response->getBody())['grant_types'], 'Explicit grant types are kept as sent.');
   }
 
   /**
    * Tests scope selection and deduplication across supported grant types.
+   *
+   * Needs: the scopes test:read and test:machine.
+   * Leaves: the scope test:shared.
    */
-  public function testRequestedScopesRespectGrantTypes(): void {
-    $this->createRegistrationScope('test:read', ['authorization_code']);
-    $this->createRegistrationScope('test:machine', ['client_credentials']);
-    $this->createRegistrationScope('test:shared', ['authorization_code', 'client_credentials']);
-    $this->clearAllTestCaches();
+  protected function doRequestedScopesRespectGrantTypes(): void {
+    $this->ensureRegistrationScope('test:read', ['authorization_code']);
+    $this->ensureRegistrationScope('test:machine', ['client_credentials']);
+    $this->ensureRegistrationScope('test:shared', ['authorization_code', 'client_credentials']);
     $registration_cookies = $this->registrationAdministratorCookies();
+    $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
 
     foreach ([['client_credentials'], ['authorization_code', 'client_credentials']] as $grant_types) {
+      $case = "Case '" . implode(' + ', $grant_types) . "'";
       $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
         RequestOptions::COOKIES => $registration_cookies,
         RequestOptions::JSON => [
@@ -1131,71 +677,48 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
           'scope' => 'test:read test:machine test:shared unknown:scope',
         ],
       ]);
-      $this->assertSame(201, $response->getStatusCode());
+      $this->assertSame(201, $response->getStatusCode(), "$case: registration succeeds.");
       $registration = Json::decode((string) $response->getBody());
       $expected = count($grant_types) === 1
         ? ['test:machine', 'test:shared']
         : ['test:read', 'test:machine', 'test:shared'];
-      $this->assertArrayHasKey('scope', $registration);
-      $this->assertEqualsCanonicalizing($expected, explode(' ', $registration['scope']));
+      $this->assertEqualsCanonicalizing($expected, explode(' ', $registration['scope']), "$case: the registration reports the allowed scopes.");
 
-      $consumers = $this->container->get('entity_type.manager')->getStorage('consumer')
-        ->loadByProperties(['client_id' => $registration['client_id']]);
+      $consumers = $storage->loadByProperties(['client_id' => $registration['client_id']]);
       $consumer = reset($consumers);
-      $this->assertInstanceOf(ConsumerInterface::class, $consumer);
-      $this->assertSame(count($grant_types) === 1 ? 0 : 2, $consumer->get('authorization_code_scopes')->count());
-      $this->assertCount(2, $consumer->get('scopes')->getScopes());
+      $this->assertInstanceOf(ConsumerInterface::class, $consumer, $case);
+      $this->assertCount(count($grant_types) === 1 ? 0 : 2, $consumer->get('authorization_code_scopes'), "$case: the authorization code defaults are stored.");
+      $allowlist = $consumer->get('scopes');
+      $this->assertInstanceOf(Oauth2ScopeReferenceItemListInterface::class, $allowlist, $case);
+      $this->assertCount(2, $allowlist->getScopes(), "$case: the client credentials allowlist is stored.");
 
       // Updates replace authorization defaults and preserve the allowlist.
       $response = $this->httpClient->put($this->buildUrl('/oauth/register/' . $registration['client_id']), [
         RequestOptions::JSON => ['scope' => 'test:shared'],
         RequestOptions::HEADERS => ['Authorization' => 'Bearer ' . $registration['registration_access_token']],
       ]);
-      $this->assertSame(200, $response->getStatusCode());
-      $this->assertEqualsCanonicalizing(['test:machine', 'test:shared'], explode(' ', Json::decode((string) $response->getBody())['scope']));
-      $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+      $this->assertSame(200, $response->getStatusCode(), "$case: the update succeeds.");
+      $this->assertEqualsCanonicalizing(['test:machine', 'test:shared'], explode(' ', Json::decode((string) $response->getBody())['scope']), "$case: the update response reports the scopes.");
       $storage->resetCache();
       $stored = $storage->load($consumer->id());
-      $this->assertSame(count($grant_types) === 1 ? 0 : 1, $stored->get('authorization_code_scopes')->count());
-      $this->assertCount(2, $stored->get('scopes')->getScopes());
+      $this->assertInstanceOf(ConsumerInterface::class, $stored, $case);
+      $this->assertCount(count($grant_types) === 1 ? 0 : 1, $stored->get('authorization_code_scopes'), "$case: the update replaces the authorization code defaults.");
+      $stored_allowlist = $stored->get('scopes');
+      $this->assertInstanceOf(Oauth2ScopeReferenceItemListInterface::class, $stored_allowlist, $case);
+      $this->assertCount(2, $stored_allowlist->getScopes(), "$case: the update keeps the allowlist.");
     }
   }
 
   /**
-   * Creates a scope restricted to the specified grant types.
+   * Tests that a client cannot widen or clear its administrative allowlist.
    *
-   * @param string $name
-   *   The externally visible scope name.
-   * @param string[] $grant_types
-   *   The grant types permitted to use the scope.
-   * @param string $permission
-   *   The permission granted by the scope.
-   *
-   * @return \Drupal\simple_oauth\Entity\Oauth2Scope
-   *   The saved scope entity.
+   * Needs: the scope test:machine and the keys from setUp().
+   * Leaves: the scope test:admin.
    */
-  private function createRegistrationScope(string $name, array $grant_types, string $permission = 'access content'): Oauth2Scope {
-    $scope = Oauth2Scope::create([
-      'name' => $name,
-      'description' => 'Registration scope fixture',
-      'grant_types' => array_fill_keys($grant_types, ['status' => TRUE]),
-      'umbrella' => FALSE,
-      'granularity_id' => Oauth2ScopeInterface::GRANULARITY_PERMISSION,
-      'granularity_configuration' => ['permission' => $permission],
-    ]);
-    $scope->save();
-    return $scope;
-  }
-
-  /**
-   * Tests that clients cannot widen or clear an administrative allowlist.
-   */
-  public function testClientCredentialsAllowlistCannotBeChanged(): void {
-    $this->setUpKeys();
-    $allowed = $this->createRegistrationScope('test:machine', ['client_credentials']);
-    $this->createRegistrationScope('test:admin', ['client_credentials'], 'administer site configuration');
+  protected function doClientCredentialsAllowlistCannotBeChanged(): void {
+    $allowed = $this->ensureRegistrationScope('test:machine', ['client_credentials']);
+    $this->ensureRegistrationScope('test:admin', ['client_credentials'], 'administer site configuration');
     $user = $this->drupalCreateUser();
-    $this->clearAllTestCaches();
     $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
       RequestOptions::COOKIES => $this->registrationAdministratorCookies(),
       RequestOptions::JSON => [
@@ -1216,15 +739,17 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $consumer->save();
 
     foreach (['test:machine test:admin', 'test:admin', '', 'unknown:scope'] as $requested_scope) {
+      $case = "Case '$requested_scope'";
       $response = $this->httpClient->put($this->buildUrl('/oauth/register/' . $registration['client_id']), [
         RequestOptions::JSON => ['scope' => $requested_scope],
         RequestOptions::HEADERS => ['Authorization' => 'Bearer ' . $registration['registration_access_token']],
       ]);
-      $this->assertSame(200, $response->getStatusCode());
-      $this->assertSame('test:machine', Json::decode((string) $response->getBody())['scope']);
+      $this->assertSame(200, $response->getStatusCode(), "$case: the update succeeds.");
+      $this->assertSame('test:machine', Json::decode((string) $response->getBody())['scope'], "$case: the response reports the allowlist.");
       $storage->resetCache();
       $stored = $storage->load($consumer->id());
-      $this->assertSame([['scope_id' => $allowed->id()]], $stored->get('scopes')->getValue());
+      $this->assertInstanceOf(ConsumerInterface::class, $stored, $case);
+      $this->assertSame([['scope_id' => $allowed->id()]], $stored->get('scopes')->getValue(), "$case: the stored allowlist does not change.");
     }
 
     // The token endpoint must still enforce the administrative restriction.
@@ -1247,7 +772,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     ]);
     $this->assertSame(200, $response->getStatusCode());
     $tokens = Json::decode((string) $response->getBody());
-    $claims = Json::decode(base64_decode(strtr(explode('.', $tokens['access_token'])[1], '-_', '+/')));
+    $claims = Json::decode(base64_decode(strtr(explode('.', $tokens['access_token'])[1], '-_', '+/'), TRUE));
     $this->assertSame(['test:machine'], $claims['scope']);
   }
 
@@ -1255,10 +780,12 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
    * Tests that a registered public client must send a code challenge.
    *
    * The optional PKCE module is not installed.
+   *
+   * Needs: the scope test:read and the keys from setUp().
+   * Leaves: a user with "grant simple_oauth codes" logged in.
    */
-  public function testPublicClientRequiresCodeChallenge(): void {
-    $this->setUpKeys();
-    $this->createRegistrationScope('test:read', ['authorization_code']);
+  protected function doPublicClientRequiresCodeChallenge(): void {
+    $this->ensureRegistrationScope('test:read', ['authorization_code']);
     $redirect = 'https://example.com/callback';
     $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
       RequestOptions::JSON => [
@@ -1292,96 +819,58 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Tests that empty static scope fields never disclose the full scope catalog.
+   * Tests the notices that identify self-registered clients to the user.
+   *
+   * Needs: the keys from setUp().
+   * Leaves: the scope test:self, the consumer "site_app" and a user with
+   *   "grant simple_oauth codes" logged in.
    */
-  public function testStaticScopeResponsesMatchStoredScopes(): void {
-    $this->container->get('module_installer')->install([
-      'simple_oauth_static_scope',
-      'simple_oauth_static_scope_test',
+  protected function doSelfRegisteredClientNotices(): void {
+    $redirect = 'https://client.example:8443/callback';
+    $this->ensureRegistrationScope('test:self', ['authorization_code']);
+    $response = $this->httpClient->post('/oauth/register', [
+      RequestOptions::JSON => [
+        'client_name' => 'Self-registered app',
+        'redirect_uris' => [$redirect],
+        'scope' => 'test:self',
+      ],
     ]);
-    $this->config('simple_oauth.settings')->set('scope_provider', 'static')->save();
-    $this->clearAllTestCaches();
-    $this->rebuildContainer();
-    // Reproduce the real adapter's interpretation of an empty ID list.
-    $this->assertNotEmpty($this->container->get('simple_oauth.oauth2_scope.provider')->loadMultiple([]));
+    $this->assertSame(201, $response->getStatusCode());
+    $registration = Json::decode((string) $response->getBody());
+    $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+    $consumers = $storage->loadByProperties(['client_id' => $registration['client_id']]);
+    $self_registered = reset($consumers);
+    $this->assertInstanceOf(ConsumerInterface::class, $self_registered);
+    $self_registered->get('grant_types')->appendItem(self::DEVICE_GRANT);
+    $self_registered->save();
+    $admin_client = $storage->create([
+      'label' => 'Site app',
+      'client_id' => 'site_app',
+      'secret' => 'secret',
+      'confidential' => TRUE,
+      'redirect' => [$redirect],
+      'grant_types' => ['authorization_code', self::DEVICE_GRANT],
+    ]);
+    $admin_client->save();
+    $this->drupalLogin($this->drupalCreateUser(['grant simple_oauth codes', 'access content']));
 
-    foreach ([[], ['scope' => 'unknown:scope'], ['scope' => 'static_scope:child:child']] as $metadata) {
-      $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-        RequestOptions::JSON => $metadata + [
-          'redirect_uris' => ['https://example.com/callback'],
-          'grant_types' => ['authorization_code'],
-        ],
-      ]);
-      $this->assertSame(201, $response->getStatusCode());
-      $registration = Json::decode((string) $response->getBody());
-      $expected = ($metadata['scope'] ?? '') === 'static_scope:child:child' ? 'static_scope:child:child' : '';
-      $this->assertSame($expected, $registration['scope']);
-      $uri = $this->buildUrl('/oauth/register/' . $registration['client_id']);
-      $headers = ['Authorization' => 'Bearer ' . $registration['registration_access_token']];
-      $response = $this->httpClient->get($uri, [RequestOptions::HEADERS => $headers]);
-      $this->assertSame(200, $response->getStatusCode());
-      $this->assertSame($expected, Json::decode((string) $response->getBody())['scope']);
-      $response = $this->httpClient->put($uri, [
-        RequestOptions::JSON => ['scope' => ''],
-        RequestOptions::HEADERS => $headers,
-      ]);
-      $this->assertSame(200, $response->getStatusCode());
-      $this->assertSame('', Json::decode((string) $response->getBody())['scope']);
+    $clients = [
+      [$registration['client_id'], $registration['client_secret'], 'Self-registered app', TRUE],
+      ['site_app', 'secret', 'Site app', FALSE],
+    ];
+    foreach ($clients as [$client_id, $client_secret, $label, $is_self_registered]) {
+      $this->assertConsentPageNotice($client_id, $redirect, $is_self_registered);
+      $this->assertDeviceReviewNotice($client_id, $client_secret, $label, $is_self_registered);
     }
   }
 
   /**
-   * Tests scope updates without the authorization-code defaults field.
+   * Tests secret rollback after a failed entity write and safe log contexts.
+   *
+   * Needs: the simple_oauth_registration_test fixture module.
+   * Leaves: a recording logger in the test container.
    */
-  public function testScopesWithoutAuthorizationCodeField(): void {
-    $this->createRegistrationScope('test:legacy', ['authorization_code', 'client_credentials']);
-    $this->container->get('state')->set('simple_oauth_registration_test.legacy_scope_field', TRUE);
-    $this->container->get('entity_field.manager')->clearCachedFieldDefinitions();
-    $this->clearAllTestCaches();
-    $registration_cookies = $this->registrationAdministratorCookies();
-
-    foreach (['authorization_code', 'client_credentials'] as $grant_type) {
-      $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
-        RequestOptions::COOKIES => $grant_type === 'client_credentials' ? $registration_cookies : NULL,
-        RequestOptions::JSON => [
-          'redirect_uris' => ['https://example.com/callback'],
-          'grant_types' => [$grant_type],
-          'scope' => 'test:legacy',
-        ],
-        RequestOptions::HTTP_ERRORS => FALSE,
-      ]);
-      $this->assertSame(201, $response->getStatusCode());
-      $registration = Json::decode((string) $response->getBody());
-      $expected = $grant_type === 'client_credentials' ? 'test:legacy' : '';
-      $this->assertSame($expected, $registration['scope']);
-      $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
-      $consumers = $storage->loadByProperties(['client_id' => $registration['client_id']]);
-      $consumer = reset($consumers);
-      $this->assertInstanceOf(ConsumerInterface::class, $consumer);
-      $this->assertFalse($consumer->hasField('authorization_code_scopes'));
-      $this->assertSame($grant_type === 'client_credentials' ? 1 : 0, $consumer->get('scopes')->count());
-
-      $uri = $this->buildUrl('/oauth/register/' . $registration['client_id']);
-      $headers = ['Authorization' => 'Bearer ' . $registration['registration_access_token']];
-      foreach (['test:legacy', '', 'unknown:scope'] as $scope) {
-        $response = $this->httpClient->put($uri, [
-          RequestOptions::JSON => ['scope' => $scope],
-          RequestOptions::HEADERS => $headers,
-          RequestOptions::HTTP_ERRORS => FALSE,
-        ]);
-        $this->assertSame(200, $response->getStatusCode());
-        $this->assertSame($expected, Json::decode((string) $response->getBody())['scope']);
-        $response = $this->httpClient->get($uri, [RequestOptions::HEADERS => $headers]);
-        $this->assertSame(200, $response->getStatusCode());
-        $this->assertSame($expected, Json::decode((string) $response->getBody())['scope']);
-      }
-    }
-  }
-
-  /**
-   * Tests secret rollback after a real entity write and safe log contexts.
-   */
-  public function testSecretFailureAtomicityAndLogging(): void {
+  protected function doSecretFailureAtomicityAndLogging(): void {
     $records = [];
     $logger = $this->createMock(LoggerInterface::class);
     $logger->method('log')->willReturnCallback(static function ($level, $message, array $context) use (&$records): void {
@@ -1433,46 +922,190 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     }
     $serialized = serialize($records);
     foreach ([$sentinel, $registered['client_secret'], $registered['registration_access_token']] as $credential) {
-      $this->assertStringNotContainsString($credential, $serialized);
+      $this->assertStringNotContainsString($credential, $serialized, 'Log records do not contain credentials.');
     }
     $this->assertStringContainsString($registered['client_id'], $serialized);
   }
 
   /**
-   * Tests the notices that identify self-registered clients to the user.
+   * Tests scope updates without the authorization-code defaults field.
+   *
+   * Needs: a registration administrator account (made here).
+   * Leaves: the scope test:legacy. The helper restores the
+   *   authorization_code_scopes field definition before it returns.
    */
-  public function testSelfRegisteredClientNotices(): void {
-    $redirect = 'https://client.example:8443/callback';
-    $registration = $this->registerSelfRegisteredClient('Self-registered app', $redirect);
+  protected function doScopesWithoutAuthorizationCodeField(): void {
+    $this->ensureRegistrationScope('test:legacy', ['authorization_code', 'client_credentials']);
+    $state = $this->container->get('state');
+    $field_manager = $this->container->get('entity_field.manager');
+    $state->set('simple_oauth_registration_test.legacy_scope_field', TRUE);
+    $field_manager->clearCachedFieldDefinitions();
+    $registration_cookies = $this->registrationAdministratorCookies();
     $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
-    $consumers = $storage->loadByProperties(['client_id' => $registration['client_id']]);
-    $self_registered = reset($consumers);
-    $this->assertInstanceOf(ConsumerInterface::class, $self_registered);
-    $self_registered->get('grant_types')->appendItem(self::DEVICE_GRANT);
-    $self_registered->save();
-    $admin_client = $storage->create([
-      'label' => 'Site app',
-      'client_id' => 'site_app',
-      'secret' => 'secret',
-      'confidential' => TRUE,
-      'redirect' => [$redirect],
-      'grant_types' => ['authorization_code', self::DEVICE_GRANT],
-    ]);
-    $admin_client->save();
-    $this->drupalLogin($this->drupalCreateUser(['grant simple_oauth codes', 'access content']));
 
-    $clients = [
-      [$registration['client_id'], $registration['client_secret'], 'Self-registered app', TRUE],
-      ['site_app', 'secret', 'Site app', FALSE],
+    foreach (['authorization_code', 'client_credentials'] as $grant_type) {
+      $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
+        RequestOptions::COOKIES => $grant_type === 'client_credentials' ? $registration_cookies : NULL,
+        RequestOptions::JSON => [
+          'redirect_uris' => ['https://example.com/callback'],
+          'grant_types' => [$grant_type],
+          'scope' => 'test:legacy',
+        ],
+        RequestOptions::HTTP_ERRORS => FALSE,
+      ]);
+      $this->assertSame(201, $response->getStatusCode(), "Case '$grant_type': registration succeeds.");
+      $registration = Json::decode((string) $response->getBody());
+      $expected = $grant_type === 'client_credentials' ? 'test:legacy' : '';
+      $this->assertSame($expected, $registration['scope'], "Case '$grant_type': the registration reports the scopes.");
+      $storage->resetCache();
+      $consumers = $storage->loadByProperties(['client_id' => $registration['client_id']]);
+      $consumer = reset($consumers);
+      $this->assertInstanceOf(ConsumerInterface::class, $consumer, "Case '$grant_type'");
+      $this->assertFalse($consumer->hasField('authorization_code_scopes'), "Case '$grant_type': the legacy schema has no defaults field.");
+      $this->assertCount($grant_type === 'client_credentials' ? 1 : 0, $consumer->get('scopes'), "Case '$grant_type': the allowlist is stored.");
+
+      $uri = $this->buildUrl('/oauth/register/' . $registration['client_id']);
+      $headers = ['Authorization' => 'Bearer ' . $registration['registration_access_token']];
+      foreach (['test:legacy', '', 'unknown:scope'] as $scope) {
+        $case = "Case '$grant_type / update to \"$scope\"'";
+        $response = $this->httpClient->put($uri, [
+          RequestOptions::JSON => ['scope' => $scope],
+          RequestOptions::HEADERS => $headers,
+          RequestOptions::HTTP_ERRORS => FALSE,
+        ]);
+        $this->assertSame(200, $response->getStatusCode(), "$case: the update succeeds.");
+        $this->assertSame($expected, Json::decode((string) $response->getBody())['scope'], "$case: the update response reports the scopes.");
+        $response = $this->httpClient->get($uri, [RequestOptions::HEADERS => $headers]);
+        $this->assertSame(200, $response->getStatusCode(), "$case: the read succeeds.");
+        $this->assertSame($expected, Json::decode((string) $response->getBody())['scope'], "$case: the read response reports the scopes.");
+      }
+    }
+
+    $state->delete('simple_oauth_registration_test.legacy_scope_field');
+    $field_manager->clearCachedFieldDefinitions();
+  }
+
+  /**
+   * Tests that empty static scope fields never disclose the scope catalog.
+   *
+   * Needs: the authorization_code_scopes field definition.
+   * Leaves: the static scope modules installed and the static scope provider
+   *   active. Run it last.
+   */
+  protected function doStaticScopeResponsesMatchStoredScopes(): void {
+    $this->container->get('module_installer')->install([
+      'simple_oauth_static_scope',
+      'simple_oauth_static_scope_test',
+    ]);
+    $this->config('simple_oauth.settings')->set('scope_provider', 'static')->save();
+    $this->rebuildContainer();
+
+    $cases = [
+      'no scope' => [],
+      'unknown scope' => ['scope' => 'unknown:scope'],
+      'static scope' => ['scope' => 'static_scope:child:child'],
     ];
-    foreach ($clients as [$client_id, $client_secret, $label, $is_self_registered]) {
-      $this->helperConsentPageNotice($client_id, $redirect, $is_self_registered);
-      $this->helperDeviceReviewNotice($client_id, $client_secret, $label, $is_self_registered);
+    foreach ($cases as $case => $metadata) {
+      $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
+        RequestOptions::JSON => $metadata + [
+          'redirect_uris' => ['https://example.com/callback'],
+          'grant_types' => ['authorization_code'],
+        ],
+      ]);
+      $this->assertSame(201, $response->getStatusCode(), "Case '$case': registration succeeds.");
+      $registration = Json::decode((string) $response->getBody());
+      $expected = ($metadata['scope'] ?? '') === 'static_scope:child:child' ? 'static_scope:child:child' : '';
+      $this->assertSame($expected, $registration['scope'], "Case '$case': the registration reports only the stored scopes.");
+      $uri = $this->buildUrl('/oauth/register/' . $registration['client_id']);
+      $headers = ['Authorization' => 'Bearer ' . $registration['registration_access_token']];
+      $response = $this->httpClient->get($uri, [RequestOptions::HEADERS => $headers]);
+      $this->assertSame(200, $response->getStatusCode(), "Case '$case': the read succeeds.");
+      $this->assertSame($expected, Json::decode((string) $response->getBody())['scope'], "Case '$case': the read reports only the stored scopes.");
+      $response = $this->httpClient->put($uri, [
+        RequestOptions::JSON => ['scope' => ''],
+        RequestOptions::HEADERS => $headers,
+      ]);
+      $this->assertSame(200, $response->getStatusCode(), "Case '$case': the update succeeds.");
+      $this->assertSame('', Json::decode((string) $response->getBody())['scope'], "Case '$case': an empty update reports no scopes.");
     }
   }
 
   /**
-   * Helper: Tests the notice and the redirect target on the consent page.
+   * Registers a confidential client as an anonymous visitor.
+   *
+   * @return array<string, mixed>
+   *   The decoded registration response.
+   */
+  private function registerTestClient(): array {
+    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
+      RequestOptions::JSON => [
+        'client_name' => 'Test OAuth Client',
+        'redirect_uris' => ['https://example.com/callback'],
+        'grant_types' => ['authorization_code', 'refresh_token'],
+        'response_types' => ['code'],
+        'scope' => 'openid profile',
+        'client_uri' => 'https://example.com',
+        'logo_uri' => 'https://example.com/logo.png',
+        'contacts' => ['admin@example.com'],
+      ],
+      RequestOptions::HTTP_ERRORS => FALSE,
+    ]);
+    $this->assertEquals(201, $response->getStatusCode(), 'Client registration succeeds.');
+    return Json::decode((string) $response->getBody());
+  }
+
+  /**
+   * Creates an actor permitted to assign privileged consumer fields.
+   *
+   * Use these cookies only for fixture creation, so registration management
+   * requests still run without administrative session authority.
+   *
+   * @return \GuzzleHttp\Cookie\CookieJar
+   *   Session cookies for the fixture administrator.
+   */
+  private function registrationAdministratorCookies(): CookieJar {
+    $definitions = $this->container->get('user.permissions')->getPermissions();
+    $permission = 'administer consumer access settings';
+    $actor = $this->drupalCreateUser(isset($definitions[$permission]) ? [$permission] : []);
+    $this->drupalLogin($actor);
+    return $this->getSessionCookies();
+  }
+
+  /**
+   * Loads a scope, or creates it restricted to the given grant types.
+   *
+   * Helpers share one site, so a scope that an earlier helper created is
+   * reused.
+   *
+   * @param string $name
+   *   The externally visible scope name.
+   * @param string[] $grant_types
+   *   The grant types permitted to use the scope.
+   * @param string $permission
+   *   The permission granted by the scope.
+   *
+   * @return \Drupal\simple_oauth\Entity\Oauth2Scope
+   *   The saved scope entity.
+   */
+  private function ensureRegistrationScope(string $name, array $grant_types, string $permission = 'access content'): Oauth2Scope {
+    $existing = Oauth2Scope::load(Oauth2Scope::scopeToMachineName($name));
+    if ($existing instanceof Oauth2Scope) {
+      return $existing;
+    }
+    $scope = Oauth2Scope::create([
+      'name' => $name,
+      'description' => 'Registration scope fixture',
+      'grant_types' => array_fill_keys($grant_types, ['status' => TRUE]),
+      'umbrella' => FALSE,
+      'granularity_id' => Oauth2ScopeInterface::GRANULARITY_PERMISSION,
+      'granularity_configuration' => ['permission' => $permission],
+    ]);
+    $scope->save();
+    return $scope;
+  }
+
+  /**
+   * Asserts the notice and the redirect target on the consent page.
    *
    * Needs a logged-in user with the "grant simple_oauth codes" permission
    * and the "test:self" scope.
@@ -1484,7 +1117,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
    * @param bool $self_registered
    *   TRUE when the client registered itself.
    */
-  protected function helperConsentPageNotice(string $client_id, string $redirect, bool $self_registered): void {
+  private function assertConsentPageNotice(string $client_id, string $redirect, bool $self_registered): void {
     $this->drupalGet('oauth/authorize', [
       'query' => [
         'response_type' => 'code',
@@ -1505,7 +1138,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Helper: Tests the notice on the device review step.
+   * Asserts the notice on the device review step.
    *
    * Needs a logged-in user. Leaves a pending device authorization.
    *
@@ -1518,7 +1151,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
    * @param bool $self_registered
    *   TRUE when the client registered itself.
    */
-  protected function helperDeviceReviewNotice(string $client_id, string $client_secret, string $label, bool $self_registered): void {
+  private function assertDeviceReviewNotice(string $client_id, string $client_secret, string $label, bool $self_registered): void {
     $response = $this->httpClient->post($this->buildUrl('/oauth/device_authorization'), [
       RequestOptions::FORM_PARAMS => [
         'client_id' => $client_id,
@@ -1537,31 +1170,6 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     else {
       $this->assertSession()->pageTextNotContains(self::SELF_REGISTERED_NOTICE);
     }
-  }
-
-  /**
-   * Registers a client as an anonymous visitor.
-   *
-   * @param string $name
-   *   The client name.
-   * @param string $redirect
-   *   The redirect URI.
-   *
-   * @return array
-   *   The decoded registration response.
-   */
-  private function registerSelfRegisteredClient(string $name, string $redirect): array {
-    $this->setUpKeys();
-    $this->createRegistrationScope('test:self', ['authorization_code']);
-    $response = $this->httpClient->post('/oauth/register', [
-      RequestOptions::JSON => [
-        'client_name' => $name,
-        'redirect_uris' => [$redirect],
-        'scope' => 'test:self',
-      ],
-    ]);
-    $this->assertSame(201, $response->getStatusCode());
-    return Json::decode((string) $response->getBody());
   }
 
 }

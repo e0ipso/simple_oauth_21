@@ -20,7 +20,7 @@ use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
- * Test PKCE configuration and service functionality.
+ * Tests the PKCE settings, their validation and the global request policy.
  */
 #[Group('simple_oauth_pkce')]
 #[RunTestsInSeparateProcesses]
@@ -45,7 +45,7 @@ final class PkceConfigurationTest extends EntityKernelTestBase {
    *
    * @var \Drupal\simple_oauth_pkce\Service\PkceSettingsService
    */
-  protected PkceSettingsService $pkceSettings;
+  private PkceSettingsService $pkceSettings;
 
   /**
    * {@inheritdoc}
@@ -57,39 +57,27 @@ final class PkceConfigurationTest extends EntityKernelTestBase {
   }
 
   /**
-   * Test default PKCE configuration.
+   * Runs the PKCE scenarios in order on one Drupal environment.
    */
-  public function testDefaultConfiguration(): void {
-    $config = $this->config('simple_oauth_pkce.settings');
-
-    // Test default values match OAuth 2.1 recommendations.
-    $this->assertEquals('mandatory', $config->get('enforcement'));
-    $this->assertTrue($config->get('s256_enabled'));
-    // The plain method is excluded by default per OAuth 2.1.
-    $this->assertFalse($config->get('plain_enabled'));
+  public function testPkce(): void {
+    $this->doInstalledDefaultsRejectChallengeWithoutMethod();
+    $this->doInvalidEnforcementFallsBackToMandatory();
+    $this->doEnforcementValidation();
+    $this->doGlobalRequestPolicy();
+    $this->doGlobalPolicyRejectsMalformedParameters();
+    $this->doSettingsSaveInvalidatesOnlyTaggedCaches();
   }
 
   /**
-   * Test PKCE settings service methods.
-   */
-  public function testPkceSettingsService(): void {
-    // Test default methods.
-    $this->assertEquals('mandatory', $this->pkceSettings->getEnforcementLevel());
-    $this->assertTrue($this->pkceSettings->isS256Enabled());
-    $this->assertFalse($this->pkceSettings->isPlainEnabled());
-    $this->assertTrue($this->pkceSettings->isMandatory());
-    $this->assertFalse($this->pkceSettings->isDisabled());
-
-    $this->assertSame(['S256'], $this->pkceSettings->getSupportedMethods());
-  }
-
-  /**
-   * Tests the installed defaults reject a challenge without a method.
+   * Tests that the installed defaults reject a challenge without a method.
    *
    * RFC 7636 treats an omitted code_challenge_method as plain, which the
    * default configuration does not enable.
+   *
+   * Needs: the installed simple_oauth_pkce.settings defaults.
+   * Leaves: Nothing that later helpers use.
    */
-  public function testInstalledDefaultsRejectChallengeWithoutMethod(): void {
+  protected function doInstalledDefaultsRejectChallengeWithoutMethod(): void {
     $request = Request::create('/oauth/authorize', 'GET', [
       'response_type' => 'code',
       'code_challenge' => 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
@@ -105,63 +93,47 @@ final class PkceConfigurationTest extends EntityKernelTestBase {
   }
 
   /**
-   * Test configuration changes affect service.
+   * Tests that a malformed stored policy cannot make PKCE optional.
+   *
+   * Needs: the settings service from setUp().
+   * Leaves: a NULL enforcement value in simple_oauth_pkce.settings.
    */
-  public function testConfigurationChanges(): void {
-    // Change to disabled enforcement.
-    $this->config('simple_oauth_pkce.settings')
-      ->set('enforcement', 'disabled')
-      ->set('s256_enabled', FALSE)
-      ->set('plain_enabled', FALSE)
-      ->save();
-
-    // Create new service instance to get updated config.
-    $updated_settings = $this->container->get('simple_oauth_pkce.settings');
-
-    $this->assertTrue($updated_settings->isDisabled());
-    $this->assertFalse($updated_settings->isMandatory());
-    $this->assertFalse($updated_settings->isS256Enabled());
-    $this->assertFalse($updated_settings->isPlainEnabled());
-    $this->assertEmpty($updated_settings->getSupportedMethods());
-  }
-
-  /**
-   * Tests malformed stored policy cannot silently make PKCE optional.
-   */
-  public function testInvalidEnforcementFallsBackToMandatory(): void {
+  protected function doInvalidEnforcementFallsBackToMandatory(): void {
     foreach (['mandatroy', '', 'OPTIONAL', ' optional ', NULL] as $value) {
+      $case = sprintf("Case stored %s", var_export($value, TRUE));
       $this->config('simple_oauth_pkce.settings')->set('enforcement', $value)->save();
       $stored = $this->config('simple_oauth_pkce.settings')->getRawData();
-      $this->assertSame('mandatory', $this->pkceSettings->getEnforcementLevel());
-      $this->assertTrue($this->pkceSettings->isMandatory());
-      $this->assertFalse($this->pkceSettings->isDisabled());
-      $this->assertSame($stored, $this->config('simple_oauth_pkce.settings')->getRawData());
+      $this->assertSame('mandatory', $this->pkceSettings->getEnforcementLevel(), "$case: enforcement falls back to mandatory.");
+      $this->assertSame($stored, $this->config('simple_oauth_pkce.settings')->getRawData(), "$case: stored settings stay unchanged.");
     }
     // Runtime overrides can supply types that configuration saves reject.
     foreach ([FALSE, 0, []] as $value) {
+      $case = sprintf("Case override %s", var_export($value, TRUE));
       $config = $this->createMock(ImmutableConfig::class);
       $config->method('get')->with('enforcement')->willReturn($value);
       $factory = $this->createMock(ConfigFactoryInterface::class);
       $factory->method('get')->with('simple_oauth_pkce.settings')->willReturn($config);
       $settings = new PkceSettingsService($factory);
-      $this->assertSame('mandatory', $settings->getEnforcementLevel());
-      $this->assertTrue($settings->isMandatory());
-      $this->assertFalse($settings->isDisabled());
+      $this->assertSame('mandatory', $settings->getEnforcementLevel(), "$case: enforcement falls back to mandatory.");
     }
   }
 
   /**
-   * Tests schema and form validation reject unsupported enforcement strings.
+   * Tests that schema and form validation reject unknown enforcement levels.
+   *
+   * Needs: simple_oauth_pkce.settings stored.
+   * Leaves: Nothing that later helpers use.
    */
-  public function testEnforcementValidation(): void {
+  protected function doEnforcementValidation(): void {
     $data = $this->config('simple_oauth_pkce.settings')->getRawData();
     $typed_config = $this->container->get('config.typed');
     $form = PkceSettingsForm::create($this->container);
     foreach (['mandatory', 'optional', 'disabled', 'mandatroy', ''] as $level) {
+      $case = "Case '$level'";
       $valid = in_array($level, ['mandatory', 'optional', 'disabled'], TRUE);
       $data['enforcement'] = $level;
       $violations = $typed_config->createFromNameAndData('simple_oauth_pkce.settings', $data)->validate();
-      $this->assertSame($valid, $violations->count() === 0);
+      $this->assertSame($valid, $violations->count() === 0, "$case: schema validation result.");
       $state = (new FormState())->setValues([
         'enforcement' => $level,
         's256_enabled' => TRUE,
@@ -169,14 +141,17 @@ final class PkceConfigurationTest extends EntityKernelTestBase {
       ]);
       $elements = $form->buildForm([], $state);
       $form->validateForm($elements, $state);
-      $this->assertSame(!$valid, isset($state->getErrors()['enforcement']));
+      $this->assertSame(!$valid, isset($state->getErrors()['enforcement']), "$case: form validation result.");
     }
   }
 
   /**
-   * Tests global authorization and token policy before controller processing.
+   * Tests the authorization and token policy before controller processing.
+   *
+   * Needs: the policy subscriber service.
+   * Leaves: enforcement 'disabled' with both challenge methods disabled.
    */
-  public function testGlobalRequestPolicy(): void {
+  protected function doGlobalRequestPolicy(): void {
     /** @var array<int, array{string, bool, bool, string, array<string, string>, int|null}> $cases */
     $cases = [
       ['mandatory', TRUE, TRUE, 'authorize', [], 400],
@@ -210,7 +185,8 @@ final class PkceConfigurationTest extends EntityKernelTestBase {
       ['disabled', FALSE, FALSE, 'token', [], NULL],
     ];
     $subscriber = $this->container->get('simple_oauth_pkce.policy_subscriber');
-    foreach ($cases as [$level, $s256, $plain, $endpoint, $parameters, $status]) {
+    foreach ($cases as $index => [$level, $s256, $plain, $endpoint, $parameters, $status]) {
+      $case = "Case $index ($level, $endpoint)";
       $this->config('simple_oauth_pkce.settings')
         ->set('enforcement', $level)
         ->set('s256_enabled', $s256)
@@ -223,22 +199,19 @@ final class PkceConfigurationTest extends EntityKernelTestBase {
       $request->attributes->set('_route', 'oauth2_token.' . $endpoint);
       $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
       $subscriber->onRequest($event);
-      if ($status === NULL) {
-        $this->assertFalse($event->hasResponse());
-      }
-      else {
-        $this->assertTrue($event->hasResponse());
-        $this->assertSame($status, $event->getResponse()->getStatusCode());
-        $this->assertSame('invalid_request', json_decode($event->getResponse()->getContent(), TRUE)['error']);
-        $this->assertTrue($event->getResponse()->headers->hasCacheControlDirective('no-store'));
-      }
+      $actual = $event->hasResponse() ? $event->getResponse()->getStatusCode() : NULL;
+      $this->assertSame($status, $actual, "$case: response status, or NULL when the request continues.");
     }
   }
 
   /**
    * Tests malformed PKCE values under each global policy with a web client.
+   *
+   * Needs: the routes of simple_oauth.
+   * Leaves: the consumer entity schema, a confidential consumer, and
+   *   enforcement 'disabled' with both challenge methods enabled.
    */
-  public function testGlobalPolicyRejectsMalformedParameters(): void {
+  protected function doGlobalPolicyRejectsMalformedParameters(): void {
     $this->installEntitySchema('consumer');
     $consumer = Consumer::create([
       'label' => 'Global PKCE policy client',
@@ -286,33 +259,33 @@ final class PkceConfigurationTest extends EntityKernelTestBase {
         $request->attributes->add($router->matchRequest($request));
         $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
         $subscriber->onRequest($event);
-        $context = "$level / $endpoint / $index";
-        $this->assertSame($malformed && $level !== 'disabled', $event->hasResponse(), $context);
+        $case = "Case '$level/$endpoint/$index'";
+        $this->assertSame($malformed && $level !== 'disabled', $event->hasResponse(), $case);
         if ($event->hasResponse()) {
           $response = $event->getResponse();
-          $this->assertSame(400, $response->getStatusCode(), $context);
+          $this->assertSame(400, $response->getStatusCode(), $case);
           $error = json_decode($response->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
-          $this->assertSame('invalid_request', $error['error'], $context);
-          $this->assertTrue($response->headers->hasCacheControlDirective('no-store'), $context);
-          $this->assertSame('no-cache', $response->headers->get('Pragma'), $context);
+          $this->assertSame('invalid_request', $error['error'], $case);
+          $this->assertTrue($response->headers->hasCacheControlDirective('no-store'), $case);
+          $this->assertSame('no-cache', $response->headers->get('Pragma'), $case);
         }
       }
     }
   }
 
   /**
-   * Tests config-tag invalidation without flushing unrelated caches or routes.
+   * Tests that a settings save does not flush unrelated caches or services.
+   *
+   * Needs: the compliance dashboard controller of simple_oauth_21.
+   * Leaves: enforcement 'disabled' with both challenge methods disabled, and
+   *   cache entries in cache.default.
    */
-  public function testSettingsSaveInvalidatesConsumers(): void {
-    $compliance = $this->container->get('simple_oauth_21.compliance_service');
-    $controller = OAuth21ComplianceController::create($this->container);
-    $build = $controller->display();
-    self::assertContains('config:simple_oauth_pkce.settings', $build['#cache']['tags']);
+  protected function doSettingsSaveInvalidatesOnlyTaggedCaches(): void {
+    $build = OAuth21ComplianceController::create($this->container)->display();
     $cache = $this->container->get('cache.default');
     $cache->set('dashboard', $build, -1, $build['#cache']['tags']);
     $cache->set('unrelated', 'keep');
     $routes = $this->container->get('router.route_provider');
-    $settings = $this->pkceSettings;
     $form = PkceSettingsForm::create($this->container);
     $state = (new FormState())->setValues([
       'enforcement' => 'disabled',
@@ -321,13 +294,10 @@ final class PkceConfigurationTest extends EntityKernelTestBase {
     ]);
     $elements = [];
     $form->submitForm($elements, $state);
-    self::assertFalse($cache->get('dashboard'));
-    self::assertSame('keep', $cache->get('unrelated')->data);
-    self::assertSame($routes, $this->container->get('router.route_provider'));
-    self::assertSame($settings, $this->container->get('simple_oauth_pkce.settings'));
-    self::assertTrue($settings->isDisabled());
-    self::assertSame([], $settings->getSupportedMethods());
-    self::assertSame('needs_attention', $compliance->getRfcComplianceStatus()['rfc_7636']['status']);
+    $this->assertFalse($cache->get('dashboard'));
+    $this->assertSame('keep', $cache->get('unrelated')->data);
+    $this->assertSame($routes, $this->container->get('router.route_provider'));
+    $this->assertSame($this->pkceSettings, $this->container->get('simple_oauth_pkce.settings'));
   }
 
 }

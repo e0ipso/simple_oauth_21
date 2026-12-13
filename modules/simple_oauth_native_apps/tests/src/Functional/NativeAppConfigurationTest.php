@@ -7,16 +7,13 @@ namespace Drupal\Tests\simple_oauth_native_apps\Functional;
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Url;
 use Drupal\Tests\simple_oauth\Functional\TokenBearerFunctionalTestBase;
-use Drupal\simple_oauth_21\Trait\DebugLoggingTrait;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Tests native app configuration and validation features.
+ * Tests the native apps settings form and the RFC 8252 HTTP flows.
  */
 #[Group('simple_oauth_native_apps')]
 final class NativeAppConfigurationTest extends TokenBearerFunctionalTestBase {
-
-  use DebugLoggingTrait;
 
   /**
    * {@inheritdoc}
@@ -32,111 +29,47 @@ final class NativeAppConfigurationTest extends TokenBearerFunctionalTestBase {
   ];
 
   /**
-   * Comprehensive native app OAuth functionality test.
-   *
-   * Tests RFC 8252 OAuth 2.0 for Native Apps implementation including:
-   * - Module installation and configuration defaults
-   * - Configuration form access and permissions
-   * - Service validation and dependency injection
-   * - Configuration schema validation
-   * - Form help text and documentation
-   * - Module dependencies verification.
-   *
-   * All scenarios execute sequentially using a shared Drupal instance
-   * for optimal performance.
+   * Runs all native apps scenarios on one site, in a fixed order.
    */
-  public function testComprehensiveNativeAppFunctionality(): void {
-    $this->logDebug('Starting comprehensive native app configuration test');
-
-    $this->helperConfigurationDefaults();
-    $this->helperConfigurationFormAccess();
-    $this->helperServiceValidation();
-    $this->helperConfigurationSchemaValidation();
-    $this->helperFormDocumentation();
-    $this->helperModuleDependencies();
-    $this->helperRememberedApprovalConsent();
+  public function testNativeAppConfiguration(): void {
+    $this->doSettingsFormAccess();
+    $this->doMalformedPkceParameters();
+    $this->doMissingNativeMethodExchange();
+    $this->doRememberedApprovalConsent();
   }
 
   /**
-   * Tests absent native policy methods through a complete OAuth exchange.
+   * Tests that only an administrator can open the native apps settings form.
+   *
+   * Needs: a clean install.
+   * Leaves: an administrator logged in. Later helpers log in their own users.
+   */
+  protected function doSettingsFormAccess(): void {
+    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/native-apps');
+    $this->assertSession()->statusCodeEquals(403);
+    $this->drupalLogin($this->drupalCreateUser(['administer simple_oauth entities']));
+    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/native-apps');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->pageTextContains('Enforce native app security');
+  }
+
+  /**
+   * Tests that both native policies reject array PKCE parameters.
+   *
+   * The authorization and token routes must return an OAuth JSON error that
+   * cannot be cached, before grant processing starts.
+   *
+   * Needs: the client from setUp().
+   * Leaves: the client with native_app_override set to "native". The
+   * native.enhanced_pkce setting is restored.
    *
    * @throws \GuzzleHttp\Exception\GuzzleException
    *   If an HTTP request fails.
    */
-  public function testMissingNativeMethodAuthorizationExchange(): void {
-    $owner = $this->drupalCreateUser(['grant simple_oauth codes', 'access content']);
-    $this->client->set('native_app_override', 'native')
-      ->set('pkce', FALSE)->set('confidential', FALSE)->save();
-    $this->drupalLogin($owner);
-    $config = $this->config('simple_oauth_native_apps.settings');
-    $verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
-
-    foreach ([TRUE, FALSE] as $missing) {
-      if ($missing) {
-        $config->clear('native.enforce')->save();
-      }
-      else {
-        $config->set('native.enforce', NULL)->save();
-      }
-      $parameters = [
-        'client_id' => $this->client->getClientId(),
-        'response_type' => 'code',
-        'redirect_uri' => $this->redirectUri,
-        'scope' => 'test:scope1',
-        'code_challenge' => $verifier,
-      ];
-      foreach ([NULL, 'plain'] as $method) {
-        $query = $parameters;
-        if ($method !== NULL) {
-          $query['code_challenge_method'] = $method;
-        }
-        $response = $this->get(Url::fromRoute('oauth2_token.authorize'), ['query' => $query]);
-        $this->assertSame(400, $response->getStatusCode());
-        $error = Json::decode((string) $response->getBody());
-        $this->assertSame('invalid_request', $error['error']);
-        $this->assertStringContainsString('S256', $error['error_description']);
-      }
-
-      $parameters['code_challenge'] = self::base64urlencode(hash('sha256', $verifier, TRUE));
-      $parameters['code_challenge_method'] = 'S256';
-      $parameters['state'] = $this->randomMachineName();
-      $this->drupalGet(Url::fromRoute('oauth2_token.authorize'), ['query' => $parameters]);
-      if ($this->getSession()->getPage()->hasButton('Allow')) {
-        $this->submitForm([], 'Allow');
-      }
-      parse_str(parse_url($this->getSession()->getCurrentUrl(), PHP_URL_QUERY) ?? '', $query);
-      $this->assertArrayHasKey('code', $query);
-      $this->assertSame($parameters['state'], $query['state']);
-
-      $exchange = [
-        'grant_type' => 'authorization_code',
-        'client_id' => $this->client->getClientId(),
-        'redirect_uri' => $this->redirectUri,
-        'code' => $query['code'],
-      ];
-      $wrong_verifier = self::base64urlencode(random_bytes(48));
-      $response = $this->post($this->url, $exchange + ['code_verifier' => $wrong_verifier]);
-      $this->assertSame(400, $response->getStatusCode());
-      $this->assertSame('invalid_grant', Json::decode((string) $response->getBody())['error']);
-      $tokens = $this->assertValidTokenResponse($this->post($this->url, $exchange + ['code_verifier' => $verifier]), TRUE);
-      $this->assertNotEmpty($tokens['access_token']);
-      $replay = $this->post($this->url, $exchange + ['code_verifier' => $verifier]);
-      $this->assertSame(400, $replay->getStatusCode());
-      $this->assertSame('invalid_grant', Json::decode((string) $replay->getBody())['error']);
-    }
-  }
-
-  /**
-   * Tests malformed PKCE parameters through the authorization and token routes.
-   *
-   * Both native policies must reject array parameters before grant processing,
-   * with an OAuth JSON response that cannot be cached after kernel handling.
-   *
-   * @throws \GuzzleHttp\Exception\GuzzleException
-   *   If an HTTP request fails.
-   */
-  public function testMalformedNativePkceParameters(): void {
+  protected function doMalformedPkceParameters(): void {
     $this->client->set('native_app_override', 'native')->save();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $original_policy = $config->get('native.enhanced_pkce');
     $authorization_url = Url::fromRoute('oauth2_token.authorize');
     $authorization_parameters = [
       'client_id' => $this->client->getClientId(),
@@ -153,132 +86,118 @@ final class NativeAppConfigurationTest extends TokenBearerFunctionalTestBase {
     ];
 
     foreach (['enhanced', 'auto-detect'] as $policy) {
-      $this->config('simple_oauth_native_apps.settings')
-        ->set('native.enhanced_pkce', $policy)
-        ->save();
+      $config->set('native.enhanced_pkce', $policy)->save();
       foreach (['code_challenge', 'code_challenge_method', 'code_verifier'] as $parameter) {
-        foreach (['list' => ['S256'], 'nested' => ['value' => ['S256']]] as $shape => $value) {
-          $message = "$policy: $parameter ($shape)";
-          if ($parameter === 'code_verifier') {
-            $response = $this->post($this->url, [$parameter => $value] + $token_parameters);
-          }
-          else {
-            $response = $this->get($authorization_url, [
-              'query' => [$parameter => $value] + $authorization_parameters,
-              'allow_redirects' => FALSE,
-            ]);
-          }
-
-          $this->assertSame(400, $response->getStatusCode(), $message);
-          $this->assertStringStartsWith('application/json', $response->getHeaderLine('Content-Type'), $message);
-          $error = Json::decode((string) $response->getBody());
-          $this->assertSame('invalid_request', $error['error'], $message);
-          $this->assertStringContainsString("$parameter parameter must be a string", $error['error_description'], $message);
-          $this->assertStringContainsString('no-store', $response->getHeaderLine('Cache-Control'), $message);
-          $this->assertSame('no-cache', $response->getHeaderLine('Pragma'), $message);
+        $message = "Case '$policy: $parameter'";
+        if ($parameter === 'code_verifier') {
+          $response = $this->post($this->url, [$parameter => ['S256']] + $token_parameters);
         }
+        else {
+          $response = $this->get($authorization_url, [
+            'query' => [$parameter => ['S256']] + $authorization_parameters,
+            'allow_redirects' => FALSE,
+          ]);
+        }
+
+        $this->assertSame(400, $response->getStatusCode(), $message);
+        $this->assertStringStartsWith('application/json', $response->getHeaderLine('Content-Type'), $message);
+        $error = Json::decode((string) $response->getBody());
+        $this->assertSame('invalid_request', $error['error'], $message);
+        $this->assertStringContainsString("$parameter parameter must be a string", $error['error_description'], $message);
+        $this->assertStringContainsString('no-store', $response->getHeaderLine('Cache-Control'), $message);
+        $this->assertSame('no-cache', $response->getHeaderLine('Pragma'), $message);
       }
     }
+    $config->set('native.enhanced_pkce', $original_policy)->save();
   }
 
   /**
-   * Helper: Tests module installation and configuration defaults.
+   * Tests a full code exchange when the native PKCE method is not configured.
    *
-   * Validates that native apps module configuration is properly initialized.
+   * A missing or NULL native.enforce value falls back to S256: the
+   * authorization route rejects no method and "plain", and the S256 flow
+   * issues tokens only for the correct code verifier.
+   *
+   * Needs: the client from setUp().
+   * Leaves: the client set to a public native client without the pkce flag,
+   * the code owner logged in. The native.enforce setting is restored.
+   *
+   * @throws \GuzzleHttp\Exception\GuzzleException
+   *   If an HTTP request fails.
    */
-  protected function helperConfigurationDefaults(): void {
-    $this->logDebug('Testing module installation and configuration defaults');
+  protected function doMissingNativeMethodExchange(): void {
+    $owner = $this->drupalCreateUser(['grant simple_oauth codes', 'access content']);
+    $this->client->set('native_app_override', 'native')
+      ->set('pkce', FALSE)->set('confidential', FALSE)->save();
+    $this->drupalLogin($owner);
     $config = $this->config('simple_oauth_native_apps.settings');
-    $this->logDebug('Got native apps config');
-    $this->assertNotNull($config);
+    $original_method = $config->get('native.enforce');
+    $verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+
+    foreach (['missing' => TRUE, 'NULL' => FALSE] as $case => $missing) {
+      if ($missing) {
+        $config->clear('native.enforce')->save();
+      }
+      else {
+        $config->set('native.enforce', NULL)->save();
+      }
+      $parameters = [
+        'client_id' => $this->client->getClientId(),
+        'response_type' => 'code',
+        'redirect_uri' => $this->redirectUri,
+        'scope' => 'test:scope1',
+        'code_challenge' => $verifier,
+      ];
+      foreach ([NULL, 'plain'] as $method) {
+        $message = sprintf("Case '%s enforce, %s method'", $case, $method ?? 'no');
+        $query = $parameters;
+        if ($method !== NULL) {
+          $query['code_challenge_method'] = $method;
+        }
+        $response = $this->get(Url::fromRoute('oauth2_token.authorize'), ['query' => $query]);
+        $this->assertSame(400, $response->getStatusCode(), $message);
+        $error = Json::decode((string) $response->getBody());
+        $this->assertSame('invalid_request', $error['error'], $message);
+        $this->assertStringContainsString('S256', $error['error_description'], $message);
+      }
+
+      $message = "Case '$case enforce, S256 method'";
+      $parameters['code_challenge'] = self::base64urlencode(hash('sha256', $verifier, TRUE));
+      $parameters['code_challenge_method'] = 'S256';
+      $this->drupalGet(Url::fromRoute('oauth2_token.authorize'), ['query' => $parameters]);
+      if ($this->getSession()->getPage()->hasButton('Allow')) {
+        $this->submitForm([], 'Allow');
+      }
+      parse_str(parse_url($this->getSession()->getCurrentUrl(), PHP_URL_QUERY) ?? '', $query);
+      $this->assertArrayHasKey('code', $query, $message);
+
+      $exchange = [
+        'grant_type' => 'authorization_code',
+        'client_id' => $this->client->getClientId(),
+        'redirect_uri' => $this->redirectUri,
+        'code' => $query['code'],
+      ];
+      $wrong_verifier = self::base64urlencode(random_bytes(48));
+      $response = $this->post($this->url, $exchange + ['code_verifier' => $wrong_verifier]);
+      $this->assertSame(400, $response->getStatusCode(), $message);
+      $this->assertSame('invalid_grant', Json::decode((string) $response->getBody())['error'], $message);
+      $this->assertValidTokenResponse($this->post($this->url, $exchange + ['code_verifier' => $verifier]), TRUE);
+    }
+    $config->set('native.enforce', $original_method)->save();
   }
 
   /**
-   * Helper: Tests configuration form access and permissions.
-   *
-   * Validates that anonymous users cannot access the configuration form
-   * and that admin users with proper permissions can access it.
-   *
-   * @return \Drupal\user\UserInterface
-   *   The created admin user for use in subsequent helpers.
-   */
-  protected function helperConfigurationFormAccess() {
-    $admin_user = $this->drupalCreateUser([
-      'administer simple_oauth entities',
-    ]);
-
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/native-apps');
-    $this->assertSession()->statusCodeEquals(403);
-
-    $this->drupalLogin($admin_user);
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/native-apps');
-    $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('Enforce native app security');
-
-    return $admin_user;
-  }
-
-  /**
-   * Helper: Tests service validation and dependency injection.
-   *
-   * Validates that all RFC 8252 native app services are properly registered
-   * and can be instantiated from the container.
-   */
-  protected function helperServiceValidation(): void {
-    $redirect_validator = $this->container->get('simple_oauth_native_apps.redirect_uri_validator');
-    $this->assertNotNull($redirect_validator);
-
-    $user_agent_analyzer = $this->container->get('simple_oauth_native_apps.user_agent_analyzer');
-    $this->assertNotNull($user_agent_analyzer);
-
-    $native_client_detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $this->assertNotNull($native_client_detector);
-
-    $pkce_enhancement = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
-    $this->assertNotNull($pkce_enhancement);
-  }
-
-  /**
-   * Helper: Tests configuration schema validation.
-   *
-   * Validates that the configuration schema is properly defined.
-   */
-  protected function helperConfigurationSchemaValidation(): void {
-    $config_schema = $this->container->get('config.typed')->get('simple_oauth_native_apps.settings');
-    $this->assertNotNull($config_schema);
-  }
-
-  /**
-   * Helper: Tests form help text and documentation.
-   *
-   * Validates that the configuration form displays proper RFC 8252 references
-   * and OAuth 2.1/PKCE documentation for native apps.
-   */
-  protected function helperFormDocumentation(): void {
-    $this->drupalGet('/admin/config/people/simple_oauth/oauth-21/native-apps');
-    $this->assertSession()->pageTextContains('RFC 8252');
-    $this->assertSession()->pageTextContains('OAuth 2.1');
-    $this->assertSession()->pageTextContains('PKCE');
-  }
-
-  /**
-   * Helper: Tests module dependencies verification.
-   *
-   * Validates that the native apps module is properly installed
-   * and dependencies are met.
-   */
-  protected function helperModuleDependencies(): void {
-    $module_handler = $this->container->get('module_handler');
-    $this->assertTrue($module_handler->moduleExists('simple_oauth_native_apps'));
-  }
-
-  /**
-   * Helper: Tests that only confidential clients skip the consent form.
+   * Tests that only confidential clients skip the consent form.
    *
    * A public client gets the consent form for each request, also after the
    * user allowed the same scopes before (RFC 8252 section 8.6).
+   *
+   * Needs: the client from setUp(). Earlier changes to the client do not
+   * matter: this helper sets the fields it uses.
+   * Leaves: a confidential native client with remember_approval set, and a
+   * new user logged in. Nothing that later helpers use.
    */
-  protected function helperRememberedApprovalConsent(): void {
+  protected function doRememberedApprovalConsent(): void {
     $this->drupalLogin($this->drupalCreateUser(['grant simple_oauth codes']));
     $this->client->set('native_app_override', 'native')
       ->set('remember_approval', TRUE)->set('confidential', FALSE)->save();

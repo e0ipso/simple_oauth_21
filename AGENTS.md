@@ -169,7 +169,31 @@ This project is a **6-module OAuth 2.1 compliance ecosystem**:
 
 ### Running tests
 
-cd /var/www/html && vendor/bin/phpunit web/modules/contrib/simple_oauth/tests web/modules/contrib/simple_oauth/modules && cd -
+Run these commands from the Drupal root. Functional tests also need these variables:
+
+```sh
+export SIMPLETEST_BASE_URL=http://<site-host>
+export SIMPLETEST_DB=mysql://<user>:<password>@<db-host>/<database>
+export BROWSERTEST_OUTPUT_DIRECTORY=<writable-directory>
+```
+
+All tests of this module and its sub-modules:
+
+```sh
+vendor/bin/phpunit -c web/core/phpunit.xml.dist web/modules/contrib/simple_oauth_21
+```
+
+One tier of one sub-module. Give the tier directory. Do not use `--testsuite` with a path, because PHPUnit then ignores `--testsuite`.
+
+```sh
+vendor/bin/phpunit -c web/core/phpunit.xml.dist web/modules/contrib/simple_oauth_21/modules/simple_oauth_pkce/tests/src/Kernel
+```
+
+One test class:
+
+```sh
+vendor/bin/phpunit -c web/core/phpunit.xml.dist --filter DeviceFlowIntegrationTest web/modules/contrib/simple_oauth_21
+```
 
 <!-- >>> kenkeep:kk-index >>> -->
 

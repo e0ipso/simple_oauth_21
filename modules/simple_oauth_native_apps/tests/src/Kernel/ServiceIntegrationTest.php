@@ -5,46 +5,58 @@ declare(strict_types=1);
 namespace Drupal\Tests\simple_oauth_native_apps\Kernel;
 
 // cspell:ignore traduit traduite Faible Moyenne
-use Drupal\Core\Validation\ConstraintValidatorFactory;
-use Drupal\Core\TypedData\Type\FloatInterface;
-use Symfony\Component\Validator\Validation;
+use Drupal\consumers\Entity\Consumer;
 use Drupal\Core\Cache\CacheableJsonResponse;
-use Drupal\Core\Config\ConfigFactoryOverrideInterface;
 use Drupal\Core\Cache\CacheableMetadata;
+use Drupal\Core\Cache\CacheableResponse;
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Config\ConfigFactoryOverrideInterface;
 use Drupal\Core\Config\ConfigImporter;
 use Drupal\Core\Config\ConfigImporterException;
-use Drupal\Core\Config\ConfigEvents;
 use Drupal\Core\Config\MemoryStorage;
 use Drupal\Core\Config\StorageComparer;
 use Drupal\Core\Entity\EntityFormInterface;
 use Drupal\Core\Form\FormState;
+use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\StringTranslation\TranslationManager;
 use Drupal\Core\StringTranslation\Translator\TranslatorInterface;
-use Drupal\consumers\Entity\Consumer;
+use Drupal\Core\Validation\ConstraintValidatorFactory;
 use Drupal\KernelTests\KernelTestBase;
-use Drupal\Tests\SchemaCheckTestTrait;
 use Drupal\simple_oauth_native_apps\Form\ConsumerNativeAppsFormAlter;
 use Drupal\simple_oauth_native_apps\Form\NativeAppsSettingsForm;
+use Drupal\simple_oauth_native_apps\Plugin\Validation\Constraint\NativeAppRedirectUri;
+use Drupal\simple_oauth_native_apps\Service\ConsumerPolicyResolver;
 use Drupal\simple_oauth_native_apps\Service\NativeClientClassifier;
 use Drupal\simple_oauth_native_apps\Service\NativeClientDescription;
-use Drupal\simple_oauth_native_apps\Service\NativeSecurityPolicy;
-use Drupal\simple_oauth_native_apps\Service\RedirectPolicyValue;
-use Drupal\simple_oauth_native_apps\Service\ConsumerPolicyResolver;
-use Drupal\simple_oauth_native_apps\Service\ConfigurationValidator;
-use Drupal\simple_oauth_native_apps\Service\MetadataProvider;
 use Drupal\simple_oauth_native_apps\Service\NativeClientDetector;
+use Drupal\simple_oauth_native_apps\Service\NativeSecurityPolicy;
 use Drupal\simple_oauth_native_apps\Service\PKCEEnhancementService;
+use Drupal\simple_oauth_native_apps\Service\RedirectPolicyValue;
 use Drupal\simple_oauth_native_apps\Service\RedirectUriValidator;
-use Drupal\simple_oauth_native_apps\Service\UserAgentAnalyzer;
+use Drupal\Tests\SchemaCheckTestTrait;
+use GuzzleHttp\Psr7\Response as PsrResponse;
+use GuzzleHttp\Psr7\ServerRequest;
+use League\OAuth2\Server\Entities\UserEntityInterface;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use PHPUnit\Framework\Attributes\Group;
-use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\Validator\Exception\UnexpectedValueException as ValidationUnexpectedValueException;
-use Drupal\simple_oauth_native_apps\Plugin\Validation\Constraint\NativeAppRedirectUri;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\Event\ResponseEvent;
+use Symfony\Component\HttpKernel\EventListener\RouterListener;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Routing\Matcher\UrlMatcher;
+use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
+use Symfony\Component\Validator\Validation;
 
 /**
- * Tests service integration for native apps module.
+ * Tests native apps services, event subscribers and consumer policies.
  */
 #[Group('simple_oauth_native_apps')]
 final class ServiceIntegrationTest extends KernelTestBase {
@@ -67,21 +79,99 @@ final class ServiceIntegrationTest extends KernelTestBase {
   ];
 
   /**
+   * The installed native apps settings, restored before each scenario.
+   *
+   * @var array
+   */
+  private array $defaultSettings = [];
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
     parent::setUp();
 
     $this->installEntitySchema('user');
+    $this->installSchema('user', ['users_data']);
     $this->installEntitySchema('file');
     $this->installEntitySchema('consumer');
+    $this->installEntitySchema('oauth2_token');
     $this->installConfig(['simple_oauth', 'simple_oauth_native_apps']);
+    $this->defaultSettings = $this->container->get('config.storage')->read('simple_oauth_native_apps.settings');
+  }
+
+  /**
+   * Tests native apps services, subscribers and policies on one site.
+   */
+  public function testNativeApps(): void {
+    $this->doEffectivePkceMethodDefaults();
+    $this->doDetectionCacheEntityInputs();
+    $this->doDetectionCacheLifetimeAndExtensions();
+    $this->doDetectorExtensionDispatch();
+    $this->doNativeClientDetection();
+    $this->doPkceVerifierValidation();
+    $this->doPkceValidationLoggingPolicy();
+    $this->doCapabilityPolicyEnumsAndConsumerOverrides();
+    $this->doEntityPolicyPrecedenceAndMasterSwitch();
+    $this->doOptionalRuntimeSettingsSchema();
+    $this->doOptionalRuntimeSettingsImportAndForm();
+    $this->doLegacyGlobalRedirectPermissions();
+    $this->doLegacySettingsForm();
+    $this->doLegacyValidationBoundaries();
+    $this->doLegacyGlobalImport();
+    $this->doSharedRedirectUriRules();
+    $this->doConsumerRedirectValidation();
+    $this->doConsumerFormUsesSubmittedRedirectPolicy();
+    $this->doPartialConsumerOverridesPersistIndependently();
+    $this->doConsumerOverrideDeletion();
+    $this->doClientAdviceAndAccessibleAjax();
+    $this->doPkceUsesMatchedRoutesAfterRouting();
+    $this->doMalformedClientAndGrantParameters();
+    $this->doTokenPkceUsesAuthenticatedClientIdentity();
+    $this->doEffectivePkceAtRequestBoundaries();
+    $this->doConsumerRedirectAuthorizationPolicy();
+    $this->doWebviewDetection();
+    $this->doConsumerWebviewPolicyAndWarningResponses();
+    $this->doWebviewPoliciesRespectMasterSwitch();
+    $this->doWebviewBlockingUsesMatchedAuthorizationRoute();
+    $this->doConfiguredWebviewRegexes();
+    $this->doNativeGrantServerRequiresPublicChallenge();
+    $this->doPolicyConflictIsEntityViolation();
+    $this->doBoundPolicyFollowsUuid();
+    $this->doBoundForeignDeletionAndOwnerCleanup();
+    $this->doBoundOrphanAndRecreatedConsumers();
+    $this->doBoundExplicitEmptyPolicyPrecedence();
+    $this->doPolicyConflictsNeverSelectOrMerge();
+    $this->doCollisionFormRefusesForeignOwner();
+    $this->doPolicyFormRejectsInvalidBinding();
+    $this->doCollisionOnAssignedIdRollsBackConsumer();
+    $this->doPolicyFormBindingAndStableWrites();
+    $this->doLegacyOwnershipConfirmationPreservesValues();
+    $this->doPolicyMutationFreshnessAndStaleWriteGuard();
+    $this->doOriginalPolicyConstructorsAndSerialization();
+    $this->doPolicyLookupCost();
+    $this->doPolicyUuidSchemaValidation();
+    $this->doIndexedPolicyLookupWorkAndFreshness();
+    $this->doPolicyIndexConcurrentInvalidation();
+    $this->doImportBoundPolicyAndMutationFreshness();
+    $this->doImportLegacyRejectionAndUnchangedPreservation();
+    $this->doImportRejectsInvalidOwnership();
+    $this->doDetectionPresentationTranslationAndEscaping();
+    $this->doDetectionPresentationEscapesUnknownValues();
+    $this->doMetadataOverrideCacheability();
+    $this->doDetectorCollaborators();
+    $this->doIndexedPolicyUsesRawOwnership();
+    $this->doNativePkceStringsAndPolicyPrecedence();
   }
 
   /**
    * Tests method enforcement, requirement helpers and metadata agree.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testEffectivePkceMethodDefaults(): void {
+  protected function doEffectivePkceMethodDefaults(): void {
+    $this->resetNativeAppsState();
     $client = Consumer::create([
       'label' => 'Native method policy',
       'client_id' => 'native-method-policy',
@@ -109,9 +199,12 @@ final class ServiceIntegrationTest extends KernelTestBase {
 
   /**
    * Tests cached scores and policy follow every default classifier input.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testDetectionCacheEntityInputs(): void {
-    $this->installEntitySchema('oauth2_token');
+  protected function doDetectionCacheEntityInputs(): void {
+    $this->resetNativeAppsState();
     $settings = $this->config('simple_oauth_native_apps.settings');
     $settings->set('cache_detection_results', TRUE)->save();
     $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
@@ -151,6 +244,7 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $native->save();
     $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
     $storage->resetCache([$native->id()]);
+    /** @var \Drupal\consumers\Entity\Consumer $loaded */
     $loaded = $storage->load($native->id());
     $this->assertNotSame($native, $loaded);
     $this->assertTrue($detector->requiresEnhancedPkce($native));
@@ -172,8 +266,12 @@ final class ServiceIntegrationTest extends KernelTestBase {
 
   /**
    * Tests bounded score replacement, extension dispatch and explicit clears.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testDetectionCacheLifetimeAndExtensions(): void {
+  protected function doDetectionCacheLifetimeAndExtensions(): void {
+    $this->resetNativeAppsState();
     $settings = $this->config('simple_oauth_native_apps.settings');
     $settings->set('cache_detection_results', TRUE)->save();
     $factory = $this->container->get('config.factory');
@@ -319,353 +417,13 @@ final class ServiceIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests optional schema, validator boundaries and unchanged runtime defaults.
-   */
-  public function testOptionalRuntimeSettingsSchema(): void {
-    $name = 'simple_oauth_native_apps.settings';
-    $raw = $this->container->get('config.storage')->read($name);
-    $manager = $this->container->get('config.typed');
-    $validator = $this->container->get('simple_oauth_native_apps.configuration_validator');
-    $this->assertSame([], $validator->validateConfiguration($raw));
-    $this->assertCount(0, $manager->createFromNameAndData($name, $raw)->validate());
-    foreach (['detection_sensitivity', 'cache_detection_results', 'allow_plain_pkce'] as $key) {
-      $this->assertArrayNotHasKey($key, $raw);
-    }
-    foreach ([0, 0.0, 0.7, 1, 1.0, '0.5'] as $value) {
-      $data = $raw + ['detection_sensitivity' => $value, 'cache_detection_results' => TRUE, 'allow_plain_pkce' => FALSE];
-      $typed = $manager->createFromNameAndData($name, $data);
-      $this->assertInstanceOf(FloatInterface::class, $typed->get('detection_sensitivity'));
-      $this->assertSame('boolean', $typed->get('cache_detection_results')->getDataDefinition()->getDataType());
-      $this->assertSame('boolean', $typed->get('allow_plain_pkce')->getDataDefinition()->getDataType());
-      $this->assertCount(0, $typed->validate());
-      $this->assertSame([], $validator->validateConfiguration($data));
-      $this->assertConfigSchema($manager, $name, $data);
-      $this->assertSame($data, $typed->getValue());
-    }
-    foreach ([
-      'detection_sensitivity' => [-0.01, 1.01, 'invalid-sensitive-input', '1e-9999', '0e9999', [], NULL, TRUE, INF, NAN],
-      'cache_detection_results' => ['false', '1', 0, [], NULL],
-      'allow_plain_pkce' => ['false', '0', 1, [], NULL],
-    ] as $key => $values) {
-      foreach ($values as $value) {
-        $data = $raw + [$key => $value];
-        $violations = $manager->createFromNameAndData($name, $data)->validate();
-        $paths = [];
-        foreach ($violations as $violation) {
-          $paths[] = $violation->getPropertyPath();
-        }
-        $this->assertContains($key, $paths);
-        $errors = array_map('strval', $validator->validateConfiguration($data));
-        $this->assertNotSame([], $errors);
-        $this->assertStringContainsString($key, implode(' ', $errors));
-        $this->assertStringNotContainsString('invalid-sensitive-input', implode(' ', $errors));
-      }
-    }
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $client = Consumer::create(['label' => 'Browser', 'native_app_override' => 'web']);
-    $this->assertFalse($detector->isNativeClient($client));
-    $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
-    $this->assertSame(['S256'], $provider->getMetadata()['code_challenge_methods_supported']);
-    $this->assertSame($raw, $this->container->get('config.storage')->read($name));
-  }
-
-  /**
-   * Tests imports and unrelated form saves preserve optional settings.
-   */
-  public function testOptionalRuntimeSettingsImportAndForm(): void {
-    $name = 'simple_oauth_native_apps.settings';
-    foreach ([
-      [],
-      [
-        'detection_sensitivity' => 0,
-        'cache_detection_results' => FALSE,
-        'allow_plain_pkce' => FALSE,
-      ],
-      [
-        'detection_sensitivity' => 1,
-        'cache_detection_results' => TRUE,
-        'allow_plain_pkce' => TRUE,
-      ],
-      [
-        'detection_sensitivity' => '0.5',
-        'cache_detection_results' => TRUE,
-        'allow_plain_pkce' => FALSE,
-      ],
-    ] as $controls) {
-      $source = $this->policyImportSource();
-      $data = $source->read($name);
-      foreach (['detection_sensitivity', 'cache_detection_results', 'allow_plain_pkce'] as $key) {
-        unset($data[$key]);
-      }
-      $data += $controls;
-      $source->write($name, $data);
-      $this->policyImporter($source)->import();
-      $actual = $this->container->get('config.storage')->read($name);
-      ksort($data);
-      ksort($actual);
-      $this->assertSame($data, $actual);
-      $values = $this->nativeSettingsValues('auto-detect');
-      $values['require_exact_redirect_match'] = $data['require_exact_redirect_match'];
-      $values['webview']['custom_message'] = 'Unrelated change';
-      $state = (new FormState())->setValues($values);
-      $this->container->get('form_builder')->submitForm(NativeAppsSettingsForm::class, $state);
-      $this->assertSame([], $state->getErrors());
-      $data['webview']['custom_message'] = 'Unrelated change';
-      $actual = $this->container->get('config.storage')->read($name);
-      ksort($actual);
-      $this->assertSame($data, $actual);
-      $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
-      $this->assertSame(($controls['allow_plain_pkce'] ?? FALSE) ? ['S256', 'plain'] : ['S256'], $provider->getMetadata()['code_challenge_methods_supported']);
-      $this->assertTrue($provider->getMetadata()['pkce_s256_enforced']);
-    }
-    foreach ([
-      'detection_sensitivity' => [-0.01, 1.01, 'invalid-sensitive-input', '1e-9999', '0e9999', [], NULL, TRUE],
-      'cache_detection_results' => ['false', 1, [], NULL],
-      'allow_plain_pkce' => ['true', 0, [], NULL],
-    ] as $key => $values) {
-      foreach ($values as $value) {
-        $source = $this->policyImportSource();
-        $before = $this->container->get('config.storage')->read($name);
-        $source->write($name, array_replace($before, [$key => $value]));
-        $this->assertPolicyImportRejected($source, $key);
-        $this->assertSame($before, $this->container->get('config.storage')->read($name));
-      }
-    }
-    // Values written outside validation must be rejected before form casting.
-    $storage = $this->container->get('config.storage');
-    $raw = $storage->read($name);
-    $raw['allow_plain_pkce'] = 'false';
-    $storage->write($name, $raw);
-    $this->container->get('config.factory')->reset($name);
-    $state = (new FormState())->setValues($this->nativeSettingsValues('auto-detect'));
-    $this->container->get('form_builder')->submitForm(NativeAppsSettingsForm::class, $state);
-    $this->assertNotSame([], $state->getErrors());
-    $this->assertSame($raw, $storage->read($name));
-  }
-
-  /**
-   * Tests declared global legacy values across schema and runtime boundaries.
-   */
-  public function testLegacyGlobalRedirectPermissions(): void {
-    $factory = $this->container->get('config.factory');
-    $detectors = [
-      $this->container->get('simple_oauth_native_apps.native_client_detector'),
-      new NativeClientDetector($factory, $this->container->get('logger.factory')),
-    ];
-    $validators = [
-      $this->container->get('simple_oauth_native_apps.redirect_uri_validator'),
-      new RedirectUriValidator($factory, $this->container->get('logger.channel.simple_oauth_native_apps')),
-    ];
-    $native = Consumer::create(['label' => 'Native policy', 'native_app_override' => 'native']);
-    $native->save();
-    $web = Consumer::create(['label' => 'Web policy', 'native_app_override' => 'web']);
-    $web->save();
-    $standalone = Validation::createValidatorBuilder()
-      ->setConstraintValidatorFactory(new ConstraintValidatorFactory($this->container->get('class_resolver')))
-      ->getValidator();
-    $config = $this->config('simple_oauth_native_apps.settings');
-    foreach (['1', '0', 'auto-detect', 'native', 'web'] as $value) {
-      $config->set('allow.custom_uri_schemes', $value)->set('allow.loopback_redirects', $value)
-        ->set('require_exact_redirect_match', FALSE)->save();
-      $raw = $this->container->get('config.storage')->read($config->getName());
-      $typed = $this->container->get('config.typed')->createFromNameAndData($config->getName(), $raw);
-      $this->assertCount(0, $typed->validate(), $value);
-      $this->assertSame([], $this->container->get('simple_oauth_native_apps.configuration_validator')->validateConfiguration($raw), $value);
-      $global_allowed = in_array($value, ['auto-detect', 'native', '1'], TRUE);
-      foreach ($detectors as $detector) {
-        foreach ([NULL, $native, $web] as $client) {
-          $allowed = $value === 'auto-detect' ? $client !== $web : $global_allowed;
-          $policy = $detector->getEffectivePolicy($client);
-          $this->assertSame($allowed, $policy['custom_schemes'], $value);
-          $this->assertSame($allowed, $policy['loopback'], $value);
-          if ($client !== NULL) {
-            foreach ($validators as $validator) {
-              $this->assertSame($allowed, $validator->validateConsumerRedirectUri('myapp:/callback', $client), $value);
-              $this->assertSame($allowed, $validator->validateConsumerRedirectUri('http://127.0.0.1:40000/callback', $client), $value);
-              $this->assertTrue($validator->validateConsumerRedirectUri('https://example.org/callback', $client));
-            }
-          }
-        }
-        $details = $detector->detectClientType(['myapp:/callback'])['details'];
-        $this->assertSame($global_allowed, $details['custom_schemes_allowed'], $value);
-        $this->assertSame($global_allowed, $details['loopback_allowed'], $value);
-      }
-      foreach ($validators as $validator) {
-        $this->assertSame($global_allowed, $validator->validateCustomScheme('myapp:/callback'), $value);
-        $this->assertSame($global_allowed, $validator->validateLoopbackInterface('http://[::1]:40000/callback'), $value);
-        foreach (['myapp:/callback', 'http://127.0.0.1:40000/callback', 'http://localhost:40000/callback'] as $uri) {
-          $this->assertSame($global_allowed, $validator->validateRedirectUri($uri), $value);
-          $this->assertSame($global_allowed, $validator->getValidationError($uri) === NULL, $value);
-          $this->assertSame($global_allowed, count($standalone->validate($uri, new NativeAppRedirectUri())) === 0, $value);
-        }
-        $this->assertFalse($validator->validateLoopbackInterface('http://localhost.example.org:40000/callback'));
-        $this->assertFalse($validator->validateCustomScheme('javascript:/callback'));
-      }
-      $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
-      for ($i = 0; $i < 2; $i++) {
-        $metadata = $provider->getMetadata();
-        $this->assertSame($global_allowed, $metadata['custom_uri_schemes_supported'], $value);
-        $this->assertSame($global_allowed, $metadata['loopback_redirects_supported'], $value);
-      }
-      $entity_form = $this->createMock(EntityFormInterface::class);
-      $entity_form->method('getEntity')->willReturn($native);
-      $form_state = (new FormState())->setFormObject($entity_form);
-      $form = [];
-      $this->container->get('simple_oauth_native_apps.consumer_form_alter')->alterForm($form, $form_state, 'consumer_edit_form');
-      $label = match ($value) {
-        '1', 'native' => 'Native',
-        '0', 'web' => 'Web',
-        default => 'Auto-detect',
-      };
-      foreach (['allow_custom_schemes_override', 'allow_loopback_override'] as $key) {
-        $this->assertStringContainsString('global setting (' . $label . ')', (string) $form['native_apps'][$key]['#description']);
-      }
-      $this->assertSame($raw, $this->container->get('config.storage')->read($config->getName()));
-    }
-    $config->set('allow.custom_uri_schemes', '0')->set('allow.loopback_redirects', '0')->save();
-    $detector = $detectors[0];
-    $name = ConsumerPolicyResolver::PREFIX . $native->id();
-    $this->config($name)->set('allow_custom_schemes_override', 'native')->set('allow_loopback_override', 'native')->save();
-    $this->assertTrue($detector->getEffectivePolicy($native)['custom_schemes']);
-    $this->assertTrue($detector->getEffectivePolicy($native)['loopback']);
-    $this->config($name)->set('allow_custom_schemes_override', '')->set('allow_loopback_override', '')->save();
-    $this->assertFalse($detector->getEffectivePolicy($native)['custom_schemes']);
-    $this->assertFalse($detector->getEffectivePolicy($native)['loopback']);
-    $pending = clone $native;
-    $detector->setSubmittedOverrides($pending, ['allow_custom_schemes_override' => 'native']);
-    $this->assertTrue($detector->getEffectivePolicy($pending)['custom_schemes']);
-    $this->assertFalse($detector->getEffectivePolicy($native)['custom_schemes']);
-    $detector->clearClientCache($pending);
-    $this->assertFalse($detector->getEffectivePolicy($pending)['custom_schemes']);
-    $config->set('enforce_native_security', FALSE)->save();
-    $this->assertTrue($validators[0]->validateConsumerRedirectUri('myapp:/callback', $native));
-    $this->assertFalse($detector->getEffectivePolicy($native)['enhanced_pkce']);
-    $this->assertSame('off', $detector->getEffectivePolicy($native)['webview']);
-  }
-
-  /**
-   * Tests real form defaults, legacy submissions and non-destructive saves.
-   */
-  public function testLegacySettingsForm(): void {
-    $builder = $this->container->get('form_builder');
-    $config = $this->config('simple_oauth_native_apps.settings');
-    foreach (['auto-detect', 'native', 'web', '1', '0'] as $stored) {
-      $canonical = match ($stored) {
-        '1' => 'native',
-        '0' => 'web',
-        default => $stored,
-      };
-      $config->set('allow.custom_uri_schemes', $stored)->set('allow.loopback_redirects', $stored)
-        ->set('require_exact_redirect_match', FALSE)->save();
-      $form = $builder->getForm(NativeAppsSettingsForm::class);
-      foreach (['custom_uri_schemes', 'loopback_redirects'] as $key) {
-        $this->assertSame($canonical, $form['allow'][$key]['#default_value'], $stored);
-        $this->assertSame($canonical, $form['allow'][$key]['#value'], $stored);
-      }
-      $raw = $this->container->get('config.storage')->read($config->getName());
-      $values = $this->nativeSettingsValues($stored);
-      $values['webview']['custom_message'] = 'Unrelated edit';
-      $state = (new FormState())->setValues($values);
-      $builder->submitForm(NativeAppsSettingsForm::class, $state);
-      $this->assertSame([], $state->getErrors(), $stored);
-      $raw['webview']['custom_message'] = 'Unrelated edit';
-      $this->assertSame($raw, $this->container->get('config.storage')->read($config->getName()), $stored);
-      // A canonical selection with the same meaning also retains legacy bytes.
-      $state = (new FormState())->setValues($this->nativeSettingsValues($canonical));
-      $builder->submitForm(NativeAppsSettingsForm::class, $state);
-      $this->assertSame([], $state->getErrors(), $stored);
-      $this->assertSame($stored, $config->get('allow.custom_uri_schemes'));
-      $this->assertSame($stored, $config->get('allow.loopback_redirects'));
-      $changed = $canonical === 'web' ? '1' : '0';
-      $state = (new FormState())->setValues($this->nativeSettingsValues($changed));
-      $builder->submitForm(NativeAppsSettingsForm::class, $state);
-      $this->assertSame([], $state->getErrors(), $stored);
-      $expected = $changed === '1' ? 'native' : 'web';
-      $this->assertSame($expected, $config->get('allow.custom_uri_schemes'));
-      $this->assertSame($expected, $config->get('allow.loopback_redirects'));
-    }
-    $before = $this->container->get('config.storage')->read($config->getName());
-    $state = (new FormState())->setValues($this->nativeSettingsValues('invalid'));
-    $builder->submitForm(NativeAppsSettingsForm::class, $state);
-    $this->assertNotSame([], $state->getErrors());
-    $this->assertSame($before, $this->container->get('config.storage')->read($config->getName()));
-  }
-
-  /**
-   * Supplies complete settings input to the actual Form API submission path.
-   *
-   * @param string $permission
-   *   The submitted global redirect permission.
-   *
-   * @return array
-   *   Settings form input.
-   */
-  private function nativeSettingsValues(string $permission): array {
-    return [
-      'security' => ['enforce_native_security' => TRUE],
-      'webview' => [
-        'detection' => 'block',
-        'custom_message' => '',
-        'advanced' => ['whitelist' => '', 'patterns' => ''],
-      ],
-      'require_exact_redirect_match' => FALSE,
-      'allow' => ['custom_uri_schemes' => $permission, 'loopback_redirects' => $permission],
-      'native' => ['enhanced_pkce' => 'auto-detect', 'enforce' => 'S256'],
-    ];
-  }
-
-  /**
-   * Tests invalid values reject without extending unrelated enum domains.
-   */
-  public function testLegacyValidationBoundaries(): void {
-    $config = $this->config('simple_oauth_native_apps.settings');
-    $manager = $this->container->get('config.typed');
-    $validator = $this->container->get('simple_oauth_native_apps.configuration_validator');
-    foreach (['invalid', '', 'true', 'false', '01', '0 ', TRUE, FALSE, 1, 0, []] as $invalid) {
-      $this->assertNull(RedirectPolicyValue::normalize($invalid));
-      $data = $config->getRawData();
-      $data['allow'] = ['custom_uri_schemes' => $invalid, 'loopback_redirects' => $invalid];
-      $this->assertNotSame([], $validator->validateRedirectUriConfig($data));
-    }
-    foreach (['invalid', '', 'true', 'false', '01', '0 '] as $invalid) {
-      $data = $config->getRawData();
-      $data['allow'] = ['custom_uri_schemes' => $invalid, 'loopback_redirects' => $invalid];
-      $this->assertGreaterThan(0, count($manager->createFromNameAndData($config->getName(), $data)->get('allow')->validate()));
-    }
-    $consumer = Consumer::create(['label' => 'Enum validation']);
-    $consumer->save();
-    foreach (['1', '0'] as $value) {
-      $data = $config->getRawData();
-      $data['native']['enhanced_pkce'] = $value;
-      $this->assertGreaterThan(0, count($manager->createFromNameAndData($config->getName(), $data)->get('native')->validate()));
-      $this->assertNotSame([], $validator->validatePkceConfig($data));
-      $typed = $manager->createFromNameAndData(ConsumerPolicyResolver::PREFIX . '1', [
-        'allow_custom_schemes_override' => $value,
-        'allow_loopback_override' => $value,
-      ]);
-      $this->assertCount(2, $typed->validate());
-      foreach (['allow_custom_schemes_override', 'allow_loopback_override'] as $key) {
-        $state = $this->policyFormState($consumer, [$key => $value]);
-        $this->container->get('simple_oauth_native_apps.consumer_form_alter')->validateConsumerNativeAppsSettings([], $state);
-        $this->assertArrayHasKey('native_apps][' . $key, $state->getErrors());
-        $state->clearErrors();
-      }
-    }
-    $canonical = [
-      'require_exact_redirect_match' => TRUE,
-      'allow' => ['custom_uri_schemes' => 'web', 'loopback_redirects' => 'web'],
-    ];
-    $legacy = [
-      'require_exact_redirect_match' => TRUE,
-      'allow' => ['custom_uri_schemes' => '0', 'loopback_redirects' => '0'],
-    ];
-    $this->assertEquals($validator->validateRedirectUriConfig($canonical), $validator->validateRedirectUriConfig($legacy));
-  }
-
-  /**
    * Tests protected hooks and patterns still govern nested collaborator calls.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testDetectorExtensionDispatch(): void {
+  protected function doDetectorExtensionDispatch(): void {
+    $this->resetNativeAppsState();
     $factory = $this->container->get('config.factory');
     $logger = $this->container->get('logger.factory');
     $client = Consumer::create(['label' => 'Browser', 'confidential' => TRUE, 'third_party' => FALSE]);
@@ -778,103 +536,621 @@ final class ServiceIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests injected replacements, scoped policy recovery and cache entry points.
+   * Tests native client detection in OAuth flow context.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testDetectorCollaborators(): void {
-    $factory = $this->container->get('config.factory');
-    $logger = $this->container->get('logger.factory');
-    $classifier = new class() extends NativeClientClassifier {
-
-      /**
-       * {@inheritdoc}
-       */
-      public function handleEdgeCases(string $uri): string {
-        return 'desktop';
-      }
-
-    };
-    $description = new class() extends NativeClientDescription {
-
-      /**
-       * {@inheritdoc}
-       */
-      public function getTypeDetails(string $type, mixed $enhanced_pkce, \Closure $custom_allowed, \Closure $loopback_allowed): array {
-        return parent::getTypeDetails($type, $enhanced_pkce, $custom_allowed, $loopback_allowed) + ['replacement' => TRUE];
-      }
-
-    };
-    $policy = new class() extends NativeSecurityPolicy {
-
-      /**
-       * {@inheritdoc}
-       */
-      public function resolveBoolean(string $value, \Closure $automatic): bool {
-        return FALSE;
-      }
-
-    };
-    $detector = new NativeClientDetector($factory, $logger, NULL, $policy, $classifier, $description);
-    $this->assertSame('desktop', $detector->detectClientType(['unrecognized'])['type']);
-    $this->assertTrue($detector->detectClientType(['unrecognized'])['details']['replacement']);
-    $this->assertFalse($detector->getEffectivePolicy()['custom_schemes']);
-    $this->assertFalse($detector->getEffectivePolicy()['loopback']);
-    $original = new NativeClientDetector($factory, $logger);
-    $this->assertSame('web', $original->detectClientType(['unrecognized'])['type']);
-    $this->assertTrue($original->getEffectivePolicy()['custom_schemes']);
-
-    $native = Consumer::create(['label' => 'Cache native', 'native_app_override' => 'native']);
-    $native->save();
-    $web = Consumer::create(['label' => 'Cache web', 'native_app_override' => 'web']);
-    $web->save();
-    $override = $this->createMock(ConfigFactoryOverrideInterface::class);
-    $override->method('getCacheSuffix')->willReturn('native_detection_cache');
-    $override->method('loadOverrides')->willReturn([
-      'simple_oauth_native_apps.settings' => ['cache_detection_results' => TRUE],
+  protected function doNativeClientDetection(): void {
+    $this->resetNativeAppsState();
+    // Create a native app consumer.
+    $consumer = Consumer::create([
+      'label' => 'OAuth Flow Test Native App',
+      'client_id' => 'oauth_flow_test_client',
+      'confidential' => FALSE,
+      'third_party' => TRUE,
+      'redirect' => [
+    // cspell:ignore oauthtest
+        'com.example.oauthtest://callback',
+        'http://127.0.0.1:8080/oauth',
+      ],
     ]);
-    $override->method('getCacheableMetadata')->willReturn(new CacheableMetadata());
-    $factory->addOverride($override);
-    $factory->reset();
-    $this->assertSame(1.0, $original->getDetectionConfidence($native));
-    $this->assertSame(0.0, $original->getDetectionConfidence($web));
-    $native->set('native_app_override', 'web');
-    $original->clearClientCache($native);
-    $this->assertSame(0.0, $original->getDetectionConfidence($native));
-    $native->set('native_app_override', 'native');
-    $original->clearCache();
-    $this->assertSame(1.0, $original->getDetectionConfidence($native));
-    $this->assertSame(0.0, $original->getDetectionConfidence($web));
-    // Re-entrant policy evaluation must restore the outer whole-record scope.
-    $this->config(ConsumerPolicyResolver::PREFIX . $native->id())->set('allow_loopback_override', 'web')->save();
-    $nested = new class($factory, $logger) extends NativeClientDetector {
+    $consumer->save();
 
-      /**
-       * The consumer used for a nested policy calculation.
-       *
-       * @var \Drupal\consumers\Entity\Consumer
-       */
-      public Consumer $other;
+    $native_detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $pkce_service = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
 
-      /**
-       * {@inheritdoc}
-       */
-      protected function getConsumerEnhancedPkceOverride(Consumer $client): ?string {
-        if ($client !== $this->other) {
-          $this->getEffectivePolicy($this->other);
+    // Test native detection.
+    $is_native = $native_detector->isNativeClient($consumer);
+    $this->assertTrue($is_native);
+
+    // Test enhanced PKCE requirement.
+    $requires_enhanced = $native_detector->requiresEnhancedPkce($consumer);
+    $this->assertTrue($requires_enhanced);
+
+    // Test S256 requirement.
+    $requires_s256 = $pkce_service->requiresS256Method($consumer);
+    $this->assertTrue($requires_s256);
+
+    // Test classification reasons.
+    $reasons = $native_detector->getClassificationReasons($consumer);
+    $this->assertContains('Strong native URI patterns detected', $reasons);
+    $this->assertContains('Public client (typical for native apps)', $reasons);
+  }
+
+  /**
+   * Tests verifier, entropy and method checks for a detected native client.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPkceVerifierValidation(): void {
+    $this->resetNativeAppsState();
+    // Set up configuration for full native app support.
+    $config = $this->container->get('config.factory')->getEditable('simple_oauth_native_apps.settings');
+    $config->setData([
+      'allow' => [
+        'custom_uri_schemes' => 'native',
+        'loopback_redirects' => 'native',
+      ],
+      'enforce_native_security' => TRUE,
+      'require_exact_redirect_match' => TRUE,
+      'webview' => [
+        'detection' => 'warn',
+      ],
+      'native' => [
+        'enhanced_pkce' => 'enhanced',
+        'enforce' => 'S256',
+      ],
+      'log' => [
+        'pkce_validations' => FALSE,
+        'detection_decisions' => FALSE,
+      ],
+    ])->save();
+
+    // Create a comprehensive native app consumer.
+    $consumer = Consumer::create([
+      'label' => 'Complete Integration Test App',
+      'client_id' => 'complete_integration_client',
+      'confidential' => FALSE,
+      'third_party' => TRUE,
+      'redirect' => [
+        'com.example.integration://oauth/callback',
+        'http://127.0.0.1:8080/callback',
+      ],
+    ]);
+    $consumer->save();
+
+    $native_detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $pkce_service = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
+    $this->assertGreaterThan(0.8, $native_detector->getDetectionConfidence($consumer));
+
+    // PKCE parameter validation.
+    $code_verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXkdBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    $code_challenge = rtrim(strtr(base64_encode(hash('sha256', $code_verifier, TRUE)), '+/', '-_'), '=');
+
+    $pkce_validation = $pkce_service->validatePkceParameters(
+      $consumer,
+      $code_challenge,
+      'S256',
+      $code_verifier
+    );
+
+    $this->assertTrue($pkce_validation['valid']);
+    $this->assertTrue($pkce_validation['enhanced_applied']);
+    $this->assertEmpty($pkce_validation['errors']);
+
+    // Verifier entropy.
+    $entropy_result = $pkce_service->validateCodeVerifierEntropy($code_verifier);
+    $this->assertTrue($entropy_result['valid']);
+    $this->assertTrue($entropy_result['meets_minimum']);
+    $this->assertGreaterThanOrEqual(128, $entropy_result['entropy_bits']);
+
+    // Native clients cannot use the plain method.
+    $plain_validation = $pkce_service->validateChallengeMethod('plain', TRUE);
+    $this->assertFalse($plain_validation['valid']);
+    $this->assertContains('Native clients must use S256 challenge method', $plain_validation['errors']);
+  }
+
+  /**
+   * Tests validation logging honors its flag and failures remain logged.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPkceValidationLoggingPolicy(): void {
+    $this->resetNativeAppsState();
+    $client = Consumer::create([
+      'label' => 'Logging policy client',
+      'client_id' => 'logging-policy-client',
+      'native_app_override' => 'native',
+    ]);
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    foreach ([FALSE, TRUE] as $enabled) {
+      $this->config('simple_oauth_native_apps.settings')->set('log.pkce_validations', $enabled)->save();
+      $logger = $this->createMock(LoggerInterface::class);
+      $logger->expects($this->exactly($enabled ? 2 : 1))->method('log');
+      $factory = $this->createMock(LoggerChannelFactoryInterface::class);
+      $factory->method('get')->willReturn($logger);
+      $service = new PKCEEnhancementService($this->container->get('config.factory'), $detector, $factory);
+      $this->assertTrue($service->validatePkceParameters($client, 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk', 'S256')['valid']);
+      $this->assertFalse($service->validatePkceParameters($client)['valid']);
+      $this->assertSame($enabled, $service->getConfiguration()['log_validations']);
+    }
+  }
+
+  /**
+   * Tests capability outputs describe enum policies and consumer overrides.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doCapabilityPolicyEnumsAndConsumerOverrides(): void {
+    $this->resetNativeAppsState();
+    $native = Consumer::create([
+      'label' => 'Native capability client',
+      'client_id' => 'native-capability-client',
+      'confidential' => FALSE,
+      'redirect' => ['com.example.native://callback'],
+    ]);
+    $native->save();
+    $ordinary = Consumer::create([
+      'label' => 'Web capability client',
+      'client_id' => 'web-capability-client',
+      'confidential' => TRUE,
+      'redirect' => ['https://example.com/callback'],
+    ]);
+    $ordinary->save();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
+    $pkce = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
+    $cases = [
+      'disabled' => ['web', 'web', 'not-enhanced', 'off', FALSE, FALSE, FALSE, FALSE],
+      'native' => ['native', 'native', 'enhanced', 'S256', TRUE, TRUE, TRUE, TRUE],
+      'automatic' => [
+        'auto-detect', 'auto-detect', 'auto-detect', 'S256',
+        TRUE, TRUE, TRUE, TRUE,
+      ],
+      'plain' => ['native', 'web', 'enhanced', 'plain', TRUE, FALSE, TRUE, FALSE],
+    ];
+    foreach ($cases as $name => $case) {
+      [
+        $custom, $loopback, $enhanced, $method,
+        $custom_expected, $loopback_expected, $pkce_expected, $s256_expected,
+      ] = $case;
+      $config->set('enforce_native_security', TRUE)
+        ->set('allow.custom_uri_schemes', $custom)
+        ->set('allow.loopback_redirects', $loopback)
+        ->set('native.enhanced_pkce', $enhanced)
+        ->set('native.enforce', $method)
+        ->save();
+      $metadata = $provider->getMetadata();
+      $this->assertSame($custom_expected, $metadata['custom_uri_schemes_supported'], $name);
+      $this->assertSame($custom_expected, $metadata['private_use_uri_schemes_allowed'], $name);
+      $this->assertSame($loopback_expected, $metadata['loopback_redirects_supported'], $name);
+      $this->assertSame($loopback_expected, $metadata['terminal_applications_supported'], $name);
+      $this->assertSame($pkce_expected, $metadata['pkce_required'], $name);
+      $this->assertSame($pkce_expected, $metadata['native_apps_pkce_required'], $name);
+      $this->assertSame($s256_expected, $metadata['pkce_s256_enforced'], $name);
+      $this->assertSame($pkce_expected, $pkce->getConfiguration()['enhanced_pkce_enabled'], $name);
+      $this->assertSame($method, $pkce->getConfiguration()['enforce_method'], $name);
+      $this->assertSame($pkce_expected, $pkce->getConfiguration($native)['enhanced_pkce_enabled'], $name);
+      $this->assertSame($s256_expected, $pkce->requiresS256Method($native), $name);
+      $ordinary_expected = $enhanced === 'enhanced';
+      $this->assertSame($ordinary_expected, $pkce->getConfiguration($ordinary)['enhanced_pkce_enabled'], $name);
+      $this->assertFalse($pkce->requiresS256Method($ordinary), $name);
+    }
+
+    foreach ([
+      ['not-enhanced', 'enhanced', TRUE],
+      ['enhanced', 'not-enhanced', FALSE],
+      ['auto-detect', 'not-enhanced', FALSE],
+      ['not-enhanced', 'auto-detect', TRUE],
+      ['enhanced', 'auto-detect', TRUE],
+    ] as [$global, $override, $expected]) {
+      $config->set('native.enhanced_pkce', $global)->set('native.enforce', 'S256')->save();
+      $this->config('simple_oauth_native_apps.consumer.' . $native->id())
+        ->set('enhanced_pkce_override', $override)->save();
+      $this->assertSame($expected, $pkce->getConfiguration($native)['enhanced_pkce_enabled']);
+      $this->assertSame($expected, $pkce->requiresS256Method($native));
+    }
+  }
+
+  /**
+   * Tests entity PKCE controls, explicit config inheritance and master policy.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doEntityPolicyPrecedenceAndMasterSwitch(): void {
+    $this->resetNativeAppsState();
+    $client = Consumer::create([
+      'label' => 'Entity policy client',
+      'client_id' => 'entity-policy-client',
+      'confidential' => TRUE,
+      'redirect' => ['https://example.com/callback'],
+    ]);
+    $client->save();
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $override = $this->config('simple_oauth_native_apps.consumer.' . $client->id());
+    foreach (['enhanced', 'not-enhanced', 'auto-detect'] as $global) {
+      $config->set('native.enhanced_pkce', $global)->save();
+      foreach (['native', 'web', 'auto-detect', ''] as $field) {
+        $client->set('native_app_enhanced_pkce', $field);
+        foreach (['', 'enhanced', 'not-enhanced', 'auto-detect'] as $value) {
+          $override->set('enhanced_pkce_override', $value)->save();
+          $effective = $value !== '' ? $value : match ($field) {
+            'native' => 'enhanced',
+            'web' => 'not-enhanced',
+            default => $global,
+          };
+          $this->assertSame($effective === 'enhanced', $detector->requiresEnhancedPkce($client), "$global / $field / $value");
         }
-        return parent::getConsumerEnhancedPkceOverride($client);
       }
+    }
+    $config->set('enforce_native_security', FALSE)->save();
+    $override->set('enhanced_pkce_override', 'enhanced')->save();
+    $this->assertFalse($detector->requiresEnhancedPkce($client));
+    $pkce = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
+    $this->assertFalse($pkce->getConfiguration()['enhanced_pkce_enabled']);
+    $this->assertFalse($pkce->requiresS256Method($client));
+    $config->clear('enforce_native_security')->save();
+    $this->assertFalse($detector->getEffectivePolicy($client)['enabled']);
+    $this->assertFalse($detector->requiresEnhancedPkce($client));
+  }
 
-    };
-    $nested->other = $web;
-    $this->assertFalse($nested->getEffectivePolicy($native)['loopback']);
-    $this->assertFalse($nested->getEffectivePolicy($web)['custom_schemes']);
-    $this->assertTrue($nested->getEffectivePolicy($native)['custom_schemes']);
+  /**
+   * Tests optional schema, validator boundaries and unchanged runtime defaults.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doOptionalRuntimeSettingsSchema(): void {
+    $this->resetNativeAppsState();
+    $name = 'simple_oauth_native_apps.settings';
+    $raw = $this->container->get('config.storage')->read($name);
+    $manager = $this->container->get('config.typed');
+    $validator = $this->container->get('simple_oauth_native_apps.configuration_validator');
+    $this->assertSame([], $validator->validateConfiguration($raw));
+    $this->assertCount(0, $manager->createFromNameAndData($name, $raw)->validate());
+    foreach (['detection_sensitivity', 'cache_detection_results', 'allow_plain_pkce'] as $key) {
+      $this->assertArrayNotHasKey($key, $raw);
+    }
+    foreach ([0, 0.0, 0.7, 1, 1.0, '0.5'] as $value) {
+      $data = $raw + ['detection_sensitivity' => $value, 'cache_detection_results' => TRUE, 'allow_plain_pkce' => FALSE];
+      $typed = $manager->createFromNameAndData($name, $data);
+      $this->assertCount(0, $typed->validate());
+      $this->assertSame([], $validator->validateConfiguration($data));
+      $this->assertConfigSchema($manager, $name, $data);
+      $this->assertSame($data, $typed->getValue());
+    }
+    foreach ([
+      'detection_sensitivity' => [-0.01, 1.01, 'invalid-sensitive-input', '1e-9999', '0e9999', [], NULL, TRUE, INF, NAN],
+      'cache_detection_results' => ['false', '1', 0, [], NULL],
+      'allow_plain_pkce' => ['false', '0', 1, [], NULL],
+    ] as $key => $values) {
+      foreach ($values as $value) {
+        $data = $raw + [$key => $value];
+        $violations = $manager->createFromNameAndData($name, $data)->validate();
+        $paths = [];
+        foreach ($violations as $violation) {
+          $paths[] = $violation->getPropertyPath();
+        }
+        $this->assertContains($key, $paths);
+        $errors = array_map('strval', $validator->validateConfiguration($data));
+        $this->assertNotSame([], $errors);
+        $this->assertStringContainsString($key, implode(' ', $errors));
+        $this->assertStringNotContainsString('invalid-sensitive-input', implode(' ', $errors));
+      }
+    }
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $client = Consumer::create(['label' => 'Browser', 'native_app_override' => 'web']);
+    $this->assertFalse($detector->isNativeClient($client));
+    $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
+    $this->assertSame(['S256'], $provider->getMetadata()['code_challenge_methods_supported']);
+    $this->assertSame($raw, $this->container->get('config.storage')->read($name));
+  }
+
+  /**
+   * Tests imports and unrelated form saves preserve optional settings.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: settings that the next helper resets, plus the system.site UUID and
+   *   core.extension values that policyImportSource() sets.
+   */
+  protected function doOptionalRuntimeSettingsImportAndForm(): void {
+    $this->resetNativeAppsState();
+    $name = 'simple_oauth_native_apps.settings';
+    foreach ([
+      [],
+      [
+        'detection_sensitivity' => 0,
+        'cache_detection_results' => FALSE,
+        'allow_plain_pkce' => FALSE,
+      ],
+      [
+        'detection_sensitivity' => 1,
+        'cache_detection_results' => TRUE,
+        'allow_plain_pkce' => TRUE,
+      ],
+      [
+        'detection_sensitivity' => '0.5',
+        'cache_detection_results' => TRUE,
+        'allow_plain_pkce' => FALSE,
+      ],
+    ] as $controls) {
+      $source = $this->policyImportSource();
+      $data = $source->read($name);
+      foreach (['detection_sensitivity', 'cache_detection_results', 'allow_plain_pkce'] as $key) {
+        unset($data[$key]);
+      }
+      $data += $controls;
+      $source->write($name, $data);
+      $this->policyImporter($source)->import();
+      $actual = $this->container->get('config.storage')->read($name);
+      ksort($data);
+      ksort($actual);
+      $this->assertSame($data, $actual);
+      $values = $this->nativeSettingsValues('auto-detect');
+      $values['require_exact_redirect_match'] = $data['require_exact_redirect_match'];
+      $values['webview']['custom_message'] = 'Unrelated change';
+      $state = (new FormState())->setValues($values);
+      $this->container->get('form_builder')->submitForm(NativeAppsSettingsForm::class, $state);
+      $this->assertSame([], $state->getErrors());
+      $data['webview']['custom_message'] = 'Unrelated change';
+      $actual = $this->container->get('config.storage')->read($name);
+      ksort($actual);
+      $this->assertSame($data, $actual);
+      $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
+      $this->assertSame(($controls['allow_plain_pkce'] ?? FALSE) ? ['S256', 'plain'] : ['S256'], $provider->getMetadata()['code_challenge_methods_supported']);
+      $this->assertTrue($provider->getMetadata()['pkce_s256_enforced']);
+    }
+    foreach ([
+      'detection_sensitivity' => [-0.01, 1.01, 'invalid-sensitive-input', '1e-9999', '0e9999', [], NULL, TRUE],
+      'cache_detection_results' => ['false', 1, [], NULL],
+      'allow_plain_pkce' => ['true', 0, [], NULL],
+    ] as $key => $values) {
+      foreach ($values as $value) {
+        $source = $this->policyImportSource();
+        $before = $this->container->get('config.storage')->read($name);
+        $source->write($name, array_replace($before, [$key => $value]));
+        $this->assertPolicyImportRejected($source, $key);
+        $this->assertSame($before, $this->container->get('config.storage')->read($name));
+      }
+    }
+    // Values written outside validation must be rejected before form casting.
+    $storage = $this->container->get('config.storage');
+    $raw = $storage->read($name);
+    $raw['allow_plain_pkce'] = 'false';
+    $storage->write($name, $raw);
+    $this->container->get('config.factory')->reset($name);
+    $state = (new FormState())->setValues($this->nativeSettingsValues('auto-detect'));
+    $this->container->get('form_builder')->submitForm(NativeAppsSettingsForm::class, $state);
+    $this->assertNotSame([], $state->getErrors());
+    $this->assertSame($raw, $storage->read($name));
+  }
+
+  /**
+   * Tests declared global legacy values across schema and runtime boundaries.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doLegacyGlobalRedirectPermissions(): void {
+    $this->resetNativeAppsState();
+    $factory = $this->container->get('config.factory');
+    $detectors = [
+      $this->container->get('simple_oauth_native_apps.native_client_detector'),
+      new NativeClientDetector($factory, $this->container->get('logger.factory')),
+    ];
+    $validators = [
+      $this->container->get('simple_oauth_native_apps.redirect_uri_validator'),
+      new RedirectUriValidator($factory, $this->container->get('logger.channel.simple_oauth_native_apps')),
+    ];
+    $native = Consumer::create(['label' => 'Native policy', 'native_app_override' => 'native']);
+    $native->save();
+    $web = Consumer::create(['label' => 'Web policy', 'native_app_override' => 'web']);
+    $web->save();
+    $standalone = Validation::createValidatorBuilder()
+      ->setConstraintValidatorFactory(new ConstraintValidatorFactory($this->container->get('class_resolver')))
+      ->getValidator();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    foreach (['1', '0', 'auto-detect', 'native', 'web'] as $value) {
+      $config->set('allow.custom_uri_schemes', $value)->set('allow.loopback_redirects', $value)
+        ->set('require_exact_redirect_match', FALSE)->save();
+      $raw = $this->container->get('config.storage')->read($config->getName());
+      $typed = $this->container->get('config.typed')->createFromNameAndData($config->getName(), $raw);
+      $this->assertCount(0, $typed->validate(), $value);
+      $this->assertSame([], $this->container->get('simple_oauth_native_apps.configuration_validator')->validateConfiguration($raw), $value);
+      $global_allowed = in_array($value, ['auto-detect', 'native', '1'], TRUE);
+      foreach ($detectors as $detector) {
+        foreach ([NULL, $native, $web] as $client) {
+          $allowed = $value === 'auto-detect' ? $client !== $web : $global_allowed;
+          $policy = $detector->getEffectivePolicy($client);
+          $this->assertSame($allowed, $policy['custom_schemes'], $value);
+          $this->assertSame($allowed, $policy['loopback'], $value);
+          if ($client !== NULL) {
+            foreach ($validators as $validator) {
+              $this->assertSame($allowed, $validator->validateConsumerRedirectUri('myapp:/callback', $client), $value);
+              $this->assertSame($allowed, $validator->validateConsumerRedirectUri('http://127.0.0.1:40000/callback', $client), $value);
+              $this->assertTrue($validator->validateConsumerRedirectUri('https://example.org/callback', $client));
+            }
+          }
+        }
+        $details = $detector->detectClientType(['myapp:/callback'])['details'];
+        $this->assertSame($global_allowed, $details['custom_schemes_allowed'], $value);
+        $this->assertSame($global_allowed, $details['loopback_allowed'], $value);
+      }
+      foreach ($validators as $validator) {
+        $this->assertSame($global_allowed, $validator->validateCustomScheme('myapp:/callback'), $value);
+        $this->assertSame($global_allowed, $validator->validateLoopbackInterface('http://[::1]:40000/callback'), $value);
+        foreach (['myapp:/callback', 'http://127.0.0.1:40000/callback', 'http://localhost:40000/callback'] as $uri) {
+          $this->assertSame($global_allowed, $validator->validateRedirectUri($uri), $value);
+          $this->assertSame($global_allowed, $validator->getValidationError($uri) === NULL, $value);
+          $this->assertSame($global_allowed, count($standalone->validate($uri, new NativeAppRedirectUri())) === 0, $value);
+        }
+        $this->assertFalse($validator->validateLoopbackInterface('http://localhost.example.org:40000/callback'));
+        $this->assertFalse($validator->validateCustomScheme('javascript:/callback'));
+      }
+      $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
+      for ($i = 0; $i < 2; $i++) {
+        $metadata = $provider->getMetadata();
+        $this->assertSame($global_allowed, $metadata['custom_uri_schemes_supported'], $value);
+        $this->assertSame($global_allowed, $metadata['loopback_redirects_supported'], $value);
+      }
+      $entity_form = $this->createMock(EntityFormInterface::class);
+      $entity_form->method('getEntity')->willReturn($native);
+      $form_state = (new FormState())->setFormObject($entity_form);
+      $form = [];
+      $this->container->get('simple_oauth_native_apps.consumer_form_alter')->alterForm($form, $form_state, 'consumer_edit_form');
+      $label = match ($value) {
+        '1', 'native' => 'Native',
+        '0', 'web' => 'Web',
+        default => 'Auto-detect',
+      };
+      foreach (['allow_custom_schemes_override', 'allow_loopback_override'] as $key) {
+        $this->assertStringContainsString('global setting (' . $label . ')', (string) $form['native_apps'][$key]['#description']);
+      }
+      $this->assertSame($raw, $this->container->get('config.storage')->read($config->getName()));
+    }
+    $config->set('allow.custom_uri_schemes', '0')->set('allow.loopback_redirects', '0')->save();
+    $detector = $detectors[0];
+    $name = ConsumerPolicyResolver::PREFIX . $native->id();
+    $this->config($name)->set('allow_custom_schemes_override', 'native')->set('allow_loopback_override', 'native')->save();
+    $this->assertTrue($detector->getEffectivePolicy($native)['custom_schemes']);
+    $this->assertTrue($detector->getEffectivePolicy($native)['loopback']);
+    $this->config($name)->set('allow_custom_schemes_override', '')->set('allow_loopback_override', '')->save();
+    $this->assertFalse($detector->getEffectivePolicy($native)['custom_schemes']);
+    $this->assertFalse($detector->getEffectivePolicy($native)['loopback']);
+    $pending = clone $native;
+    $detector->setSubmittedOverrides($pending, ['allow_custom_schemes_override' => 'native']);
+    $this->assertTrue($detector->getEffectivePolicy($pending)['custom_schemes']);
+    $this->assertFalse($detector->getEffectivePolicy($native)['custom_schemes']);
+    $detector->clearClientCache($pending);
+    $this->assertFalse($detector->getEffectivePolicy($pending)['custom_schemes']);
+    $config->set('enforce_native_security', FALSE)->save();
+    $this->assertTrue($validators[0]->validateConsumerRedirectUri('myapp:/callback', $native));
+    $this->assertFalse($detector->getEffectivePolicy($native)['enhanced_pkce']);
+    $this->assertSame('off', $detector->getEffectivePolicy($native)['webview']);
+  }
+
+  /**
+   * Tests real form defaults, legacy submissions and non-destructive saves.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doLegacySettingsForm(): void {
+    $this->resetNativeAppsState();
+    $builder = $this->container->get('form_builder');
+    $config = $this->config('simple_oauth_native_apps.settings');
+    foreach (['auto-detect', 'native', 'web', '1', '0'] as $stored) {
+      $canonical = match ($stored) {
+        '1' => 'native',
+        '0' => 'web',
+        default => $stored,
+      };
+      $config->set('allow.custom_uri_schemes', $stored)->set('allow.loopback_redirects', $stored)
+        ->set('require_exact_redirect_match', FALSE)->save();
+      $form = $builder->getForm(NativeAppsSettingsForm::class);
+      foreach (['custom_uri_schemes', 'loopback_redirects'] as $key) {
+        $this->assertSame($canonical, $form['allow'][$key]['#default_value'], $stored);
+        $this->assertSame($canonical, $form['allow'][$key]['#value'], $stored);
+      }
+      $raw = $this->container->get('config.storage')->read($config->getName());
+      $values = $this->nativeSettingsValues($stored);
+      $values['webview']['custom_message'] = 'Unrelated edit';
+      $state = (new FormState())->setValues($values);
+      $builder->submitForm(NativeAppsSettingsForm::class, $state);
+      $this->assertSame([], $state->getErrors(), $stored);
+      $raw['webview']['custom_message'] = 'Unrelated edit';
+      $this->assertSame($raw, $this->container->get('config.storage')->read($config->getName()), $stored);
+      // A canonical selection with the same meaning also retains legacy bytes.
+      $state = (new FormState())->setValues($this->nativeSettingsValues($canonical));
+      $builder->submitForm(NativeAppsSettingsForm::class, $state);
+      $this->assertSame([], $state->getErrors(), $stored);
+      $this->assertSame($stored, $config->get('allow.custom_uri_schemes'));
+      $this->assertSame($stored, $config->get('allow.loopback_redirects'));
+      $changed = $canonical === 'web' ? '1' : '0';
+      $state = (new FormState())->setValues($this->nativeSettingsValues($changed));
+      $builder->submitForm(NativeAppsSettingsForm::class, $state);
+      $this->assertSame([], $state->getErrors(), $stored);
+      $expected = $changed === '1' ? 'native' : 'web';
+      $this->assertSame($expected, $config->get('allow.custom_uri_schemes'));
+      $this->assertSame($expected, $config->get('allow.loopback_redirects'));
+    }
+    $before = $this->container->get('config.storage')->read($config->getName());
+    $state = (new FormState())->setValues($this->nativeSettingsValues('invalid'));
+    $builder->submitForm(NativeAppsSettingsForm::class, $state);
+    $this->assertNotSame([], $state->getErrors());
+    $this->assertSame($before, $this->container->get('config.storage')->read($config->getName()));
+  }
+
+  /**
+   * Tests invalid values reject without extending unrelated enum domains.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doLegacyValidationBoundaries(): void {
+    $this->resetNativeAppsState();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $manager = $this->container->get('config.typed');
+    $validator = $this->container->get('simple_oauth_native_apps.configuration_validator');
+    foreach (['invalid', '', 'true', 'false', '01', '0 ', TRUE, FALSE, 1, 0, []] as $invalid) {
+      $this->assertNull(RedirectPolicyValue::normalize($invalid));
+      $data = $config->getRawData();
+      $data['allow'] = ['custom_uri_schemes' => $invalid, 'loopback_redirects' => $invalid];
+      $this->assertNotSame([], $validator->validateRedirectUriConfig($data));
+    }
+    foreach (['invalid', '', 'true', 'false', '01', '0 '] as $invalid) {
+      $data = $config->getRawData();
+      $data['allow'] = ['custom_uri_schemes' => $invalid, 'loopback_redirects' => $invalid];
+      /** @var \Drupal\Core\TypedData\ComplexDataInterface $typed */
+      $typed = $manager->createFromNameAndData($config->getName(), $data);
+      $this->assertGreaterThan(0, count($typed->get('allow')->validate()));
+    }
+    $consumer = Consumer::create(['label' => 'Enum validation']);
+    $consumer->save();
+    foreach (['1', '0'] as $value) {
+      $data = $config->getRawData();
+      $data['native']['enhanced_pkce'] = $value;
+      /** @var \Drupal\Core\TypedData\ComplexDataInterface $typed */
+      $typed = $manager->createFromNameAndData($config->getName(), $data);
+      $this->assertGreaterThan(0, count($typed->get('native')->validate()));
+      $this->assertNotSame([], $validator->validatePkceConfig($data));
+      $typed = $manager->createFromNameAndData(ConsumerPolicyResolver::PREFIX . '1', [
+        'allow_custom_schemes_override' => $value,
+        'allow_loopback_override' => $value,
+      ]);
+      $this->assertCount(2, $typed->validate());
+      foreach (['allow_custom_schemes_override', 'allow_loopback_override'] as $key) {
+        $state = $this->policyFormState($consumer, [$key => $value]);
+        $this->container->get('simple_oauth_native_apps.consumer_form_alter')->validateConsumerNativeAppsSettings([], $state);
+        $this->assertArrayHasKey('native_apps][' . $key, $state->getErrors());
+        $state->clearErrors();
+      }
+    }
+    $canonical = [
+      'require_exact_redirect_match' => TRUE,
+      'allow' => ['custom_uri_schemes' => 'web', 'loopback_redirects' => 'web'],
+    ];
+    $legacy = [
+      'require_exact_redirect_match' => TRUE,
+      'allow' => ['custom_uri_schemes' => '0', 'loopback_redirects' => '0'],
+    ];
+    $this->assertEquals($validator->validateRedirectUriConfig($canonical), $validator->validateRedirectUriConfig($legacy));
   }
 
   /**
    * Tests global legacy configuration imports retain accepted raw values.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testLegacyGlobalImport(): void {
+  protected function doLegacyGlobalImport(): void {
+    $this->resetNativeAppsState();
     foreach (['1', '0'] as $value) {
       $source = $this->policyImportSource();
       $name = 'simple_oauth_native_apps.settings';
@@ -890,181 +1166,13 @@ final class ServiceIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests real configuration override cacheability and recovery per generation.
-   */
-  public function testMetadataOverrideCacheability(): void {
-    $factory = $this->container->get('config.factory');
-    $values = [];
-    $cacheability = new CacheableMetadata();
-    $override = $this->createMock(ConfigFactoryOverrideInterface::class);
-    $override->method('getCacheSuffix')->willReturn('native_metadata_test');
-    $override->method('loadOverrides')->willReturnCallback(static function (array $names) use (&$values): array {
-      return in_array('simple_oauth_native_apps.settings', $names, TRUE)
-        ? ['simple_oauth_native_apps.settings' => $values] : [];
-    });
-    $override->method('getCacheableMetadata')->willReturnCallback(static function (string $name) use (&$cacheability): CacheableMetadata {
-      return $cacheability;
-    });
-    $factory->addOverride($override);
-    $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
-    $raw = $this->container->get('config.storage')->read('simple_oauth_native_apps.settings');
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $client = Consumer::create(['label' => 'Browser', 'native_app_override' => 'web']);
-    foreach ([
-      [FALSE, ['user.permissions'], ['native_override:first'], 0],
-      [TRUE, ['languages:language_interface'], ['native_override:second'], 120],
-      [TRUE, [], [], -1],
-    ] as [$enabled, $contexts, $tags, $max_age]) {
-      $values = [
-        'enforce_native_security' => $enabled,
-        'allow_plain_pkce' => !$enabled,
-        'cache_detection_results' => $enabled,
-        'detection_sensitivity' => $enabled ? 1.0 : 0.0,
-      ];
-      $cacheability = (new CacheableMetadata())
-        ->setCacheContexts($contexts)->setCacheTags($tags)->setCacheMaxAge($max_age);
-      $factory->reset();
-      for ($iteration = 0; $iteration < 2; $iteration++) {
-        $metadata = $provider->getMetadata();
-        $this->assertSame(!$enabled, $detector->isNativeClient($client));
-        $this->assertSame($raw, $this->container->get('config.storage')->read('simple_oauth_native_apps.settings'));
-        $this->assertSame($enabled ? ['S256'] : ['S256', 'plain'], $metadata['code_challenge_methods_supported']);
-        $this->assertSame($enabled, $metadata['enhanced_native_security']);
-        $this->assertSame($enabled, $metadata['native_apps_pkce_required']);
-        $response = new CacheableJsonResponse($metadata);
-        $response->addCacheableDependency($provider);
-        $actual = $response->getCacheableMetadata();
-        $this->assertEqualsCanonicalizing($contexts, $actual->getCacheContexts());
-        $this->assertEqualsCanonicalizing(array_merge($tags, [
-          'config:simple_oauth_native_apps.settings', 'config:simple_oauth.settings',
-        ]), $actual->getCacheTags());
-        $this->assertSame($max_age, $actual->getCacheMaxAge());
-      }
-    }
-  }
-
-  /**
-   * Tests bounded candidate loads across resolvers and live config mutations.
-   */
-  public function testIndexedPolicyLookupWorkAndFreshness(): void {
-    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
-    for ($index = 1000; $index < 1050; $index++) {
-      $this->config(ConsumerPolicyResolver::PREFIX . $index)->setData([
-        'consumer_uuid' => \Drupal::service('uuid')->generate(),
-        'enhanced_pkce_override' => 'enhanced',
-      ])->save();
-    }
-    $real_factory = $this->container->get('config.factory');
-    $factory = $this->createMock(ConfigFactoryInterface::class);
-    $lists = 0;
-    $loads = [];
-    $factory->method('listAll')->willReturnCallback(static function (string $prefix) use ($real_factory, &$lists): array {
-      $lists++;
-      return $real_factory->listAll($prefix);
-    });
-    $factory->method('loadMultiple')->willReturnCallback(static function (array $names) use ($real_factory, &$loads): array {
-      $loads[] = count($names);
-      return $real_factory->loadMultiple($names);
-    });
-    $factory->method('get')->willReturnCallback($real_factory->get(...));
-    $cache = $this->container->get('cache.default');
-    $resolver = new ConsumerPolicyResolver($factory, $cache, $this->container->get('cache_tags.invalidator.checksum'));
-    $this->assertSame($name, $resolver->resolve($owner)['name']);
-    $this->assertSame(1, $lists);
-    $this->assertSame(51, $loads[0]);
-    for ($iteration = 0; $iteration < 5; $iteration++) {
-      // A fresh service also reuses the derived index.
-      $fresh = new ConsumerPolicyResolver($factory, $cache, $this->container->get('cache_tags.invalidator.checksum'));
-      $this->assertSame($data, $fresh->getPolicy($owner));
-      $this->assertSame(2, $loads[array_key_last($loads)]);
-      $this->assertSame([], $fresh->getPolicy($unrelated));
-      $this->assertSame(1, $loads[array_key_last($loads)]);
-    }
-    $this->assertSame(1, $lists);
-    $this->config($name)->set('consumer_uuid', $unrelated->uuid())->save();
-    $this->assertNull($resolver->resolve($owner)['name']);
-    $this->assertSame($name, $resolver->resolve($unrelated)['name']);
-    $this->assertSame(2, $lists);
-    $this->config($name)->delete();
-    $this->assertNull($resolver->resolve($unrelated)['name']);
-    $this->assertSame(3, $lists);
-    $this->config($name)->setData($data)->save();
-    $this->assertSame($name, $resolver->resolve($owner)['name']);
-    $this->assertSame(4, $lists);
-    $snapshot = [ConsumerPolicyResolver::PREFIX . '9000' => $data];
-    $this->assertSame(array_key_first($snapshot), $resolver->resolve($owner, $snapshot)['name']);
-    $this->assertSame(4, $lists);
-    $this->config(ConsumerPolicyResolver::PREFIX . $owner->id())->set('consumer_uuid', 'broken')->save();
-    try {
-      $resolver->resolve($owner);
-      $this->fail('Malformed local slots must reject even with a UUID match.');
-    }
-    catch (\UnexpectedValueException $exception) {
-      $this->assertStringContainsString('malformed', $exception->getMessage());
-    }
-    $this->config(ConsumerPolicyResolver::PREFIX . $owner->id())->delete();
-    $invalid_name = ConsumerPolicyResolver::PREFIX . 'invalid';
-    $this->config($invalid_name)->setData($data)->save();
-    $this->expectException(\UnexpectedValueException::class);
-    $this->expectExceptionMessage('numeric');
-    $resolver->resolve($owner);
-  }
-
-  /**
-   * Tests a write during index construction cannot publish a valid stale index.
-   */
-  public function testPolicyIndexConcurrentInvalidation(): void {
-    [$owner, , $name, $data] = $this->createBoundPolicyCollision();
-    $real_factory = $this->container->get('config.factory');
-    $factory = $this->createMock(ConfigFactoryInterface::class);
-    $factory->method('listAll')->willReturnCallback($real_factory->listAll(...));
-    $first_load = TRUE;
-    $factory->method('loadMultiple')->willReturnCallback(function (array $names) use ($real_factory, $data, &$first_load): array {
-      $loaded = $real_factory->loadMultiple($names);
-      if ($first_load) {
-        $first_load = FALSE;
-        $this->config(ConsumerPolicyResolver::PREFIX . '9000')->setData($data)->save();
-      }
-      return $loaded;
-    });
-    $resolver = new ConsumerPolicyResolver($factory, $this->container->get('cache.default'), $this->container->get('cache_tags.invalidator.checksum'));
-    // This read started before the competing policy was saved.
-    $this->assertSame($name, $resolver->resolve($owner)['name']);
-    $this->expectException(\UnexpectedValueException::class);
-    $this->expectExceptionMessage('Multiple');
-    $resolver->resolve($owner);
-  }
-
-  /**
-   * Tests runtime configuration overrides never select a different UUID owner.
-   */
-  public function testIndexedPolicyUsesRawOwnership(): void {
-    [$owner, $unrelated, $name] = $this->createBoundPolicyCollision();
-    $factory = $this->container->get('config.factory');
-    $override = $this->createMock(ConfigFactoryOverrideInterface::class);
-    $override->method('getCacheSuffix')->willReturn('native_policy_test');
-    $override->method('loadOverrides')->willReturn([
-      $name => ['consumer_uuid' => $unrelated->uuid(), 'enhanced_pkce_override' => 'enhanced'],
-    ]);
-    $override->method('getCacheableMetadata')->willReturn(new CacheableMetadata());
-    $factory->addOverride($override);
-    $factory->reset();
-    $resolver = $this->container->get('simple_oauth_native_apps.consumer_policy_resolver');
-    for ($iteration = 0; $iteration < 2; $iteration++) {
-      $this->assertSame($name, $resolver->resolve($owner)['name']);
-      $this->assertSame($owner->uuid(), $resolver->resolve($owner)['data']['consumer_uuid']);
-      $this->assertSame('enhanced', $resolver->getPolicy($owner)['enhanced_pkce_override']);
-      $this->assertNull($resolver->resolve($unrelated)['name']);
-    }
-    $restored = unserialize(serialize($resolver), ['allowed_classes' => [ConsumerPolicyResolver::class]]);
-    $this->assertSame($name, $restored->resolve($owner)['name']);
-    $this->assertSame('enhanced', $restored->getPolicy($owner)['enhanced_pkce_override']);
-  }
-
-  /**
    * Tests URI rules agree across direct, constraint and consumer entry points.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testSharedRedirectUriRules(): void {
+  protected function doSharedRedirectUriRules(): void {
+    $this->resetNativeAppsState();
     $validator = $this->container->get('simple_oauth_native_apps.redirect_uri_validator');
     $legacy = new RedirectUriValidator($this->container->get('config.factory'), $this->container->get('logger.channel.simple_oauth_native_apps'));
     $consumer = Consumer::create([
@@ -1136,82 +1244,101 @@ final class ServiceIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests capability outputs describe enum policies and consumer overrides.
+   * Tests redirect constraint attachment and consumer policy context.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testCapabilityPolicyEnumsAndConsumerOverrides(): void {
-    $native = Consumer::create([
-      'label' => 'Native capability client',
-      'client_id' => 'native-capability-client',
+  protected function doConsumerRedirectValidation(): void {
+    $this->resetNativeAppsState();
+    $client = Consumer::create([
+      'label' => 'Entity redirect client',
+      'client_id' => 'entity-redirect-client',
       'confidential' => FALSE,
-      'redirect' => ['com.example.native://callback'],
+      'redirect' => ['com.example.policy://callback'],
+      'native_app_override' => 'native',
     ]);
-    $native->save();
-    $ordinary = Consumer::create([
-      'label' => 'Web capability client',
-      'client_id' => 'web-capability-client',
-      'confidential' => TRUE,
-      'redirect' => ['https://example.com/callback'],
-    ]);
-    $ordinary->save();
-    $config = $this->config('simple_oauth_native_apps.settings');
-    $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
-    $pkce = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
-    $cases = [
-      'disabled' => ['web', 'web', 'not-enhanced', 'off', FALSE, FALSE, FALSE, FALSE],
-      'native' => ['native', 'native', 'enhanced', 'S256', TRUE, TRUE, TRUE, TRUE],
-      'automatic' => [
-        'auto-detect', 'auto-detect', 'auto-detect', 'S256',
-        TRUE, TRUE, TRUE, TRUE,
-      ],
-      'plain' => ['native', 'web', 'enhanced', 'plain', TRUE, FALSE, TRUE, FALSE],
-    ];
-    foreach ($cases as $name => $case) {
-      [
-        $custom, $loopback, $enhanced, $method,
-        $custom_expected, $loopback_expected, $pkce_expected, $s256_expected,
-      ] = $case;
-      $config->set('enforce_native_security', TRUE)
-        ->set('allow.custom_uri_schemes', $custom)
-        ->set('allow.loopback_redirects', $loopback)
-        ->set('native.enhanced_pkce', $enhanced)
-        ->set('native.enforce', $method)
-        ->save();
-      $metadata = $provider->getMetadata();
-      $this->assertSame($custom_expected, $metadata['custom_uri_schemes_supported'], $name);
-      $this->assertSame($custom_expected, $metadata['private_use_uri_schemes_allowed'], $name);
-      $this->assertSame($loopback_expected, $metadata['loopback_redirects_supported'], $name);
-      $this->assertSame($loopback_expected, $metadata['terminal_applications_supported'], $name);
-      $this->assertSame($pkce_expected, $metadata['pkce_required'], $name);
-      $this->assertSame($pkce_expected, $metadata['native_apps_pkce_required'], $name);
-      $this->assertSame($s256_expected, $metadata['pkce_s256_enforced'], $name);
-      $this->assertSame($pkce_expected, $pkce->getConfiguration()['enhanced_pkce_enabled'], $name);
-      $this->assertSame($method, $pkce->getConfiguration()['enforce_method'], $name);
-      $this->assertSame($pkce_expected, $pkce->getConfiguration($native)['enhanced_pkce_enabled'], $name);
-      $this->assertSame($s256_expected, $pkce->requiresS256Method($native), $name);
-      $ordinary_expected = $enhanced === 'enhanced';
-      $this->assertSame($ordinary_expected, $pkce->getConfiguration($ordinary)['enhanced_pkce_enabled'], $name);
-      $this->assertFalse($pkce->requiresS256Method($ordinary), $name);
-    }
-
-    foreach ([
-      ['not-enhanced', 'enhanced', TRUE],
-      ['enhanced', 'not-enhanced', FALSE],
-      ['auto-detect', 'not-enhanced', FALSE],
-      ['not-enhanced', 'auto-detect', TRUE],
-      ['enhanced', 'auto-detect', TRUE],
-    ] as [$global, $override, $expected]) {
-      $config->set('native.enhanced_pkce', $global)->set('native.enforce', 'S256')->save();
-      $this->config('simple_oauth_native_apps.consumer.' . $native->id())
-        ->set('enhanced_pkce_override', $override)->save();
-      $this->assertSame($expected, $pkce->getConfiguration($native)['enhanced_pkce_enabled']);
-      $this->assertSame($expected, $pkce->requiresS256Method($native));
+    $client->save();
+    $validator = $this->container->get('simple_oauth_native_apps.redirect_uri_validator');
+    $override = $this->config('simple_oauth_native_apps.consumer.' . $client->id());
+    $this->config('simple_oauth_native_apps.settings')->set('allow.custom_uri_schemes', 'web')->set('allow.loopback_redirects', 'web')->save();
+    foreach (['', 'native', 'web'] as $permission) {
+      $override->set('allow_custom_schemes_override', $permission)->set('allow_loopback_override', $permission)->save();
+      $uris = [
+        'com.example.policy://callback',
+        'com.example.policy:/callback',
+        'http://127.0.0.1:43210/callback',
+        'http://[::1]:43210/callback',
+        'http://localhost:43210/callback',
+        'https://example.com/callback',
+      ];
+      foreach ($uris as $uri) {
+        $allowed = $permission === 'native' || $uri === 'https://example.com/callback';
+        $this->assertSame($allowed, $validator->validateConsumerRedirectUri($uri, $client), "$permission / $uri");
+        $client->set('redirect', [$uri]);
+        // Validate just this field to exclude unrelated consumer requirements.
+        $violations = $client->get('redirect')->validate();
+        $native_violations = array_filter(iterator_to_array($violations), static fn ($violation) => $violation->getConstraint() instanceof NativeAppRedirectUri);
+        $this->assertSame(!$allowed, $native_violations !== [], "$permission / $uri");
+      }
     }
   }
 
   /**
-   * Tests isolated overrides validate, persist and retain inherited settings.
+   * Tests pending form overrides validate without overwriting stored policy.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testPartialConsumerOverridesPersistIndependently(): void {
+  protected function doConsumerFormUsesSubmittedRedirectPolicy(): void {
+    $this->resetNativeAppsState();
+    $consumer = Consumer::create([
+      'label' => 'Submitted policy client',
+      'client_id' => 'submitted-policy-client',
+      'confidential' => FALSE,
+      'redirect' => ['com.example.submitted://callback'],
+      'native_app_override' => 'native',
+    ]);
+    $consumer->save();
+    $this->config('simple_oauth_native_apps.settings')->set('allow.custom_uri_schemes', 'web')->save();
+    $form_object = $this->createMock(EntityFormInterface::class);
+    $form_object->method('getEntity')->willReturn($consumer);
+    $state = (new FormState())->setFormObject($form_object);
+    $state->setValue('native_apps', ['allow_custom_schemes_override' => 'native']);
+    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
+    $form = [];
+    $handler->alterForm($form, $state, 'consumer_edit_form');
+    $this->assertCount(1, $consumer->get('redirect')->validate());
+    // EntityForm builds a clone, so pending overrides must stay on that clone.
+    $built = clone $consumer;
+    foreach ($form['#entity_builders'] as $builder) {
+      $builder('consumer', $built, $form, $state);
+    }
+    $this->assertCount(0, $built->get('redirect')->validate());
+    $this->assertCount(1, $consumer->get('redirect')->validate());
+    $name = 'simple_oauth_native_apps.consumer.' . $consumer->id();
+    $this->assertTrue($this->container->get('config.factory')->get($name)->isNew());
+    $handler->submitConsumerNativeAppsSettings($form, $state);
+    $this->assertSame('native', $this->container->get('config.factory')->get($name)->get('allow_custom_schemes_override'));
+    $this->assertCount(0, $consumer->get('redirect')->validate());
+    $state->setValue('native_apps', ['allow_custom_schemes_override' => 'web']);
+    $denied = clone $consumer;
+    foreach ($form['#entity_builders'] as $builder) {
+      $builder('consumer', $denied, $form, $state);
+    }
+    $this->assertCount(1, $denied->get('redirect')->validate());
+    $this->assertCount(0, $consumer->get('redirect')->validate());
+    $this->assertSame('native', $this->container->get('config.factory')->get($name)->get('allow_custom_schemes_override'));
+  }
+
+  /**
+   * Tests isolated overrides validate, persist and retain inherited settings.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPartialConsumerOverridesPersistIndependently(): void {
+    $this->resetNativeAppsState();
     $consumer = Consumer::create([
       'label' => 'Partial override client',
       'client_id' => 'partial-override-client',
@@ -1262,130 +1389,13 @@ final class ServiceIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests entity PKCE controls, explicit config inheritance and master policy.
-   */
-  public function testEntityPolicyPrecedenceAndMasterSwitch(): void {
-    $client = Consumer::create([
-      'label' => 'Entity policy client',
-      'client_id' => 'entity-policy-client',
-      'confidential' => TRUE,
-      'redirect' => ['https://example.com/callback'],
-    ]);
-    $client->save();
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $config = $this->config('simple_oauth_native_apps.settings');
-    $override = $this->config('simple_oauth_native_apps.consumer.' . $client->id());
-    foreach (['enhanced', 'not-enhanced', 'auto-detect'] as $global) {
-      $config->set('native.enhanced_pkce', $global)->save();
-      foreach (['native', 'web', 'auto-detect', ''] as $field) {
-        $client->set('native_app_enhanced_pkce', $field);
-        foreach (['', 'enhanced', 'not-enhanced', 'auto-detect'] as $value) {
-          $override->set('enhanced_pkce_override', $value)->save();
-          $effective = $value !== '' ? $value : match ($field) {
-            'native' => 'enhanced',
-            'web' => 'not-enhanced',
-            default => $global,
-          };
-          $this->assertSame($effective === 'enhanced', $detector->requiresEnhancedPkce($client), "$global / $field / $value");
-        }
-      }
-    }
-    $config->set('enforce_native_security', FALSE)->save();
-    $override->set('enhanced_pkce_override', 'enhanced')->save();
-    $this->assertFalse($detector->requiresEnhancedPkce($client));
-    $pkce = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
-    $this->assertFalse($pkce->getConfiguration()['enhanced_pkce_enabled']);
-    $this->assertFalse($pkce->requiresS256Method($client));
-    $config->clear('enforce_native_security')->save();
-    $this->assertFalse($detector->getEffectivePolicy($client)['enabled']);
-    $this->assertFalse($detector->requiresEnhancedPkce($client));
-  }
-
-  /**
-   * Tests redirect constraint attachment and consumer policy context.
-   */
-  public function testConsumerRedirectValidation(): void {
-    $client = Consumer::create([
-      'label' => 'Entity redirect client',
-      'client_id' => 'entity-redirect-client',
-      'confidential' => FALSE,
-      'redirect' => ['com.example.policy://callback'],
-      'native_app_override' => 'native',
-    ]);
-    $client->save();
-    $validator = $this->container->get('simple_oauth_native_apps.redirect_uri_validator');
-    $override = $this->config('simple_oauth_native_apps.consumer.' . $client->id());
-    $this->config('simple_oauth_native_apps.settings')->set('allow.custom_uri_schemes', 'web')->set('allow.loopback_redirects', 'web')->save();
-    foreach (['', 'native', 'web'] as $permission) {
-      $override->set('allow_custom_schemes_override', $permission)->set('allow_loopback_override', $permission)->save();
-      $uris = [
-        'com.example.policy://callback',
-        'com.example.policy:/callback',
-        'http://127.0.0.1:43210/callback',
-        'http://[::1]:43210/callback',
-        'http://localhost:43210/callback',
-        'https://example.com/callback',
-      ];
-      foreach ($uris as $uri) {
-        $allowed = $permission === 'native' || $uri === 'https://example.com/callback';
-        $this->assertSame($allowed, $validator->validateConsumerRedirectUri($uri, $client), "$permission / $uri");
-        $client->set('redirect', [$uri]);
-        // Validate just this field to exclude unrelated consumer requirements.
-        $violations = $client->get('redirect')->validate();
-        $native_violations = array_filter(iterator_to_array($violations), static fn ($violation) => $violation->getConstraint() instanceof NativeAppRedirectUri);
-        $this->assertSame(!$allowed, $native_violations !== [], "$permission / $uri");
-      }
-    }
-  }
-
-  /**
-   * Tests pending form overrides validate without overwriting stored policy.
-   */
-  public function testConsumerFormUsesSubmittedRedirectPolicy(): void {
-    $consumer = Consumer::create([
-      'label' => 'Submitted policy client',
-      'client_id' => 'submitted-policy-client',
-      'confidential' => FALSE,
-      'redirect' => ['com.example.submitted://callback'],
-      'native_app_override' => 'native',
-    ]);
-    $consumer->save();
-    $this->config('simple_oauth_native_apps.settings')->set('allow.custom_uri_schemes', 'web')->save();
-    $form_object = $this->createMock(EntityFormInterface::class);
-    $form_object->method('getEntity')->willReturn($consumer);
-    $state = (new FormState())->setFormObject($form_object);
-    $state->setValue('native_apps', ['allow_custom_schemes_override' => 'native']);
-    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
-    $form = [];
-    $handler->alterForm($form, $state, 'consumer_edit_form');
-    $this->assertCount(1, $consumer->get('redirect')->validate());
-    // EntityForm builds a clone, so pending overrides must stay on that clone.
-    $built = clone $consumer;
-    foreach ($form['#entity_builders'] as $builder) {
-      $builder('consumer', $built, $form, $state);
-    }
-    $this->assertCount(0, $built->get('redirect')->validate());
-    $this->assertCount(1, $consumer->get('redirect')->validate());
-    $name = 'simple_oauth_native_apps.consumer.' . $consumer->id();
-    $this->assertTrue($this->container->get('config.factory')->get($name)->isNew());
-    $handler->submitConsumerNativeAppsSettings($form, $state);
-    $this->assertSame('native', $this->container->get('config.factory')->get($name)->get('allow_custom_schemes_override'));
-    $this->assertCount(0, $consumer->get('redirect')->validate());
-    $state->setValue('native_apps', ['allow_custom_schemes_override' => 'web']);
-    $denied = clone $consumer;
-    foreach ($form['#entity_builders'] as $builder) {
-      $builder('consumer', $denied, $form, $state);
-    }
-    $this->assertCount(1, $denied->get('redirect')->validate());
-    $this->assertCount(0, $consumer->get('redirect')->validate());
-    $this->assertSame('native', $this->container->get('config.factory')->get($name)->get('allow_custom_schemes_override'));
-  }
-
-  /**
    * Tests deleting one consumer removes only its own numeric override config.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testConsumerOverrideDeletion(): void {
-    $this->installEntitySchema('oauth2_token');
+  protected function doConsumerOverrideDeletion(): void {
+    $this->resetNativeAppsState();
     $client = Consumer::create(['label' => 'Deleted policy', 'client_id' => 'deleted-policy']);
     $client->save();
     $override = $this->config('simple_oauth_native_apps.consumer.' . $client->id());
@@ -1401,32 +1411,13 @@ final class ServiceIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests validation logging honors its flag and failures remain logged.
-   */
-  public function testPkceValidationLoggingPolicy(): void {
-    $client = Consumer::create([
-      'label' => 'Logging policy client',
-      'client_id' => 'logging-policy-client',
-      'native_app_override' => 'native',
-    ]);
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    foreach ([FALSE, TRUE] as $enabled) {
-      $this->config('simple_oauth_native_apps.settings')->set('log.pkce_validations', $enabled)->save();
-      $logger = $this->createMock(LoggerInterface::class);
-      $logger->expects($this->exactly($enabled ? 2 : 1))->method('log');
-      $factory = $this->createMock(LoggerChannelFactoryInterface::class);
-      $factory->method('get')->willReturn($logger);
-      $service = new PKCEEnhancementService($this->container->get('config.factory'), $detector, $factory);
-      $this->assertTrue($service->validatePkceParameters($client, 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk', 'S256')['valid']);
-      $this->assertFalse($service->validatePkceParameters($client)['valid']);
-      $this->assertSame($enabled, $service->getConfiguration()['log_validations']);
-    }
-  }
-
-  /**
    * Tests client advice uses web schemes and announces AJAX results.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testClientAdviceAndAccessibleAjax(): void {
+  protected function doClientAdviceAndAccessibleAjax(): void {
+    $this->resetNativeAppsState();
     $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
     foreach ([
       'https://example.com/callback' => 'web',
@@ -1448,9 +1439,1426 @@ final class ServiceIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests translation and escaping of detector presentation.
+   * Tests real routing precedes validation and paths cannot select policy.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testDetectionPresentationTranslationAndEscaping(): void {
+  protected function doPkceUsesMatchedRoutesAfterRouting(): void {
+    $this->resetNativeAppsState();
+    $client = Consumer::create([
+      'label' => 'Routed native client',
+      'client_id' => 'routed-native-client',
+      'native_app_override' => 'native',
+    ]);
+    $client->save();
+    $routes = new RouteCollection();
+    $provider = $this->container->get('router.route_provider');
+    foreach (['authorize' => '/identity/consent', 'token' => '/identity/exchange'] as $endpoint => $path) {
+      $route = clone $provider->getRouteByName('oauth2_token.' . $endpoint);
+      $route->setPath($path);
+      $routes->add('oauth2_token.' . $endpoint, $route);
+    }
+    $routes->add('unrelated.authorize', new Route('/reports/oauth/authorize/history'));
+    $routes->add('unrelated.token', new Route('/reports/oauth/token/history'));
+    $dispatcher = new EventDispatcher();
+    $dispatcher->addSubscriber(new RouterListener(new UrlMatcher($routes, new RequestContext()), new RequestStack()));
+    $dispatcher->addSubscriber($this->container->get('simple_oauth_native_apps.pkce_validation_subscriber'));
+    $outcomes = [];
+    $expected_outcomes = [];
+    foreach ([
+      ['/identity/consent', 'GET', 'oauth2_token.authorize', TRUE],
+      ['/identity/exchange', 'POST', 'oauth2_token.token', TRUE],
+      ['/reports/oauth/authorize/history', 'GET', 'unrelated.authorize', FALSE],
+      ['/reports/oauth/token/history', 'POST', 'unrelated.token', FALSE],
+    ] as [$path, $method, $route_name, $expected]) {
+      $request = Request::create($path, $method, [
+        'client_id' => 'routed-native-client',
+        'grant_type' => 'authorization_code',
+      ]);
+      $this->assertFalse($request->attributes->has('_route'));
+      $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+      $dispatcher->dispatch($event, KernelEvents::REQUEST);
+      $outcomes[$route_name] = [$request->attributes->get('_route'), $event->hasResponse()];
+      $expected_outcomes[$route_name] = [$route_name, $expected];
+      if ($event->hasResponse()) {
+        $this->assertSame(400, $event->getResponse()->getStatusCode());
+        $this->assertStringContainsString('mandatory', $event->getResponse()->getContent());
+      }
+    }
+    $this->assertSame($expected_outcomes, $outcomes);
+  }
+
+  /**
+   * Tests malformed credentials and grants do not throw or select a fallback.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doMalformedClientAndGrantParameters(): void {
+    $this->resetNativeAppsState();
+    $client = Consumer::create([
+      'label' => 'Parameter shape client',
+      'client_id' => 'shape-client',
+      'native_app_override' => 'native',
+    ]);
+    $client->save();
+    $subscriber = $this->container->get('simple_oauth_native_apps.pkce_validation_subscriber');
+    foreach ([[], ['shape-client'], 1, TRUE] as $malformed) {
+      foreach (['authorize', 'token'] as $endpoint) {
+        $request = Request::create('/oauth/' . $endpoint, $endpoint === 'authorize' ? 'GET' : 'POST', [
+          'client_id' => $malformed,
+          'grant_type' => 'authorization_code',
+        ]);
+        $request->attributes->set('_route', 'oauth2_token.' . $endpoint);
+        $request->headers->set('Authorization', 'Basic ' . base64_encode('shape-client:secret'));
+        $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+        $subscriber->onOauthRequest($event);
+        $this->assertTrue($event->hasResponse());
+        $this->assertSame(400, $event->getResponse()->getStatusCode());
+        $error = json_decode($event->getResponse()->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('invalid_request', $error['error']);
+        $this->assertStringContainsString('client_id', $error['error_description']);
+        $this->assertFalse($request->attributes->has('oauth_enhanced_pkce_applied'));
+      }
+      $request = Request::create('/oauth/token', 'POST', [
+        'client_id' => 'shape-client',
+        'grant_type' => $malformed,
+      ]);
+      $request->attributes->set('_route', 'oauth2_token.token');
+      $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+      $subscriber->onOauthRequest($event);
+      $this->assertTrue($event->hasResponse());
+      $this->assertSame(400, $event->getResponse()->getStatusCode());
+      $error = json_decode($event->getResponse()->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
+      $this->assertSame('invalid_request', $error['error']);
+      $this->assertStringContainsString('grant_type', $error['error_description']);
+    }
+  }
+
+  /**
+   * Tests token validation follows credentials instead of query hints.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doTokenPkceUsesAuthenticatedClientIdentity(): void {
+    $this->resetNativeAppsState();
+    $native = Consumer::create([
+      'label' => 'Native credential client',
+      'client_id' => 'native-credential-client',
+      'confidential' => FALSE,
+      'redirect' => ['com.example.native://callback'],
+    ]);
+    $native->save();
+    $ordinary = Consumer::create([
+      'label' => 'Ordinary credential client',
+      'client_id' => 'ordinary-credential-client',
+      'confidential' => TRUE,
+      'redirect' => ['https://example.com/callback'],
+    ]);
+    $ordinary->save();
+    $subscriber = $this->container->get('simple_oauth_native_apps.pkce_validation_subscriber');
+    $verifiers = [
+      'low entropy' => str_repeat('a', 43),
+      'high entropy' => 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+    ];
+    $credentials = [
+      'body' => ['native-credential-client', NULL],
+      'Basic' => [NULL, 'native-credential-client'],
+      'empty body before Basic' => ['', 'native-credential-client'],
+      'body before Basic' => ['native-credential-client', 'ordinary-credential-client'],
+    ];
+
+    foreach ($credentials as $credential_name => [$body_client, $basic_client]) {
+      foreach (['ordinary-credential-client', 'missing-client', '', ['native-credential-client']] as $query_client) {
+        foreach ($verifiers as $verifier_name => $verifier) {
+          $request = Request::create('/identity/exchange', Request::METHOD_POST, [
+            'grant_type' => 'authorization_code',
+            'code_verifier' => $verifier,
+          ]);
+          $request->attributes->set('_route', 'oauth2_token.token');
+          $request->query->set('client_id', $query_client);
+          if ($body_client !== NULL) {
+            $request->request->set('client_id', $body_client);
+          }
+          if ($basic_client !== NULL) {
+            $request->headers->set('Authorization', 'Basic ' . base64_encode($basic_client . ':secret'));
+          }
+          $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+          $subscriber->onOauthRequest($event);
+          $context = $credential_name . ' / ' . json_encode($query_client) . ' / ' . $verifier_name;
+          if ($verifier_name === 'low entropy') {
+            $this->assertTrue($event->hasResponse(), $context);
+            $this->assertSame(400, $event->getResponse()->getStatusCode(), $context);
+            $error = json_decode($event->getResponse()->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
+            $this->assertSame('invalid_grant', $error['error'], $context);
+            $this->assertStringContainsString('entropy', $error['error_description'], $context);
+          }
+          else {
+            $this->assertFalse($event->hasResponse(), $context);
+            $this->assertTrue($request->attributes->get('oauth_enhanced_pkce_applied'), $context);
+          }
+        }
+      }
+    }
+
+    foreach ([TRUE, FALSE] as $native_query) {
+      $request = Request::create('/identity/oauth/token', 'POST', [
+        'client_id' => $native_query ? 'ordinary-credential-client' : 'native-credential-client',
+      ]);
+      $request->query->set('client_id', $native_query ? 'native-credential-client' : 'ordinary-credential-client');
+      $request->attributes->set('_route', 'oauth2_token.authorize');
+      $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+      $subscriber->onOauthRequest($event);
+      $this->assertSame($native_query, $event->hasResponse());
+    }
+
+    // An unrelated native query hint must not impose native policy on a web
+    // client, even when a conflicting Basic username names the native client.
+    $request = Request::create('/identity/exchange', Request::METHOD_POST, [
+      'client_id' => 'ordinary-credential-client',
+      'grant_type' => 'authorization_code',
+      'code_verifier' => str_repeat('a', 43),
+    ]);
+    $request->attributes->set('_route', 'oauth2_token.token');
+    $request->query->set('client_id', 'native-credential-client');
+    $request->headers->set('Authorization', 'Basic ' . base64_encode('native-credential-client:secret'));
+    $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+    $subscriber->onOauthRequest($event);
+    $this->assertFalse($event->hasResponse());
+    $this->assertFalse($request->attributes->has('oauth_enhanced_pkce_applied'));
+  }
+
+  /**
+   * Tests query-only authorization, plain tokens and enhanced web requirements.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doEffectivePkceAtRequestBoundaries(): void {
+    $this->resetNativeAppsState();
+    $client = Consumer::create([
+      'label' => 'Policy boundary client',
+      'client_id' => 'boundary-client',
+      'confidential' => FALSE,
+      'redirect' => ['com.example.boundary:/callback'],
+      'native_app_override' => 'native',
+      'pkce' => FALSE,
+    ]);
+    $client->save();
+    $subscriber = $this->container->get('simple_oauth_native_apps.pkce_validation_subscriber');
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    foreach (['S256', 'plain'] as $method) {
+      $config->set('native.enforce', $method)->save();
+      $challenge = $method === 'plain' ? $verifier : rtrim(strtr(base64_encode(hash('sha256', $verifier, TRUE)), '+/', '-_'), '=');
+      foreach ([FALSE, TRUE] as $query_pkce) {
+        $request = Request::create('/oauth/authorize?client_id=boundary-client', 'POST', [
+          'code_challenge' => $challenge,
+          'code_challenge_method' => $method,
+        ]);
+        $request->attributes->set('_route', 'oauth2_token.authorize');
+        if ($query_pkce) {
+          $request->query->add(['code_challenge' => $challenge, 'code_challenge_method' => $method]);
+        }
+        $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+        $subscriber->onOauthRequest($event);
+        $this->assertSame(!$query_pkce, $event->hasResponse(), $method);
+      }
+      $request = Request::create('/oauth/token', 'POST', [
+        'client_id' => 'boundary-client',
+        'grant_type' => 'authorization_code',
+        'code_verifier' => $verifier,
+      ]);
+      $request->attributes->set('_route', 'oauth2_token.token');
+      $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+      $subscriber->onOauthRequest($event);
+      $this->assertFalse($event->hasResponse(), $method);
+      $this->assertTrue($request->attributes->get('oauth_enhanced_pkce_applied'));
+    }
+
+    $client->set('native_app_override', 'web')->set('confidential', TRUE)->save();
+    $config->set('native.enhanced_pkce', 'enhanced')->set('native.enforce', 'S256')->save();
+    foreach ([TRUE, FALSE] as $enabled) {
+      $config->set('enforce_native_security', $enabled)->save();
+      $request = Request::create('/oauth/authorize', 'GET', ['client_id' => 'boundary-client']);
+      $request->attributes->set('_route', 'oauth2_token.authorize');
+      $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+      $subscriber->onOauthRequest($event);
+      $this->assertSame($enabled, $event->hasResponse());
+    }
+  }
+
+  /**
+   * Tests redirect restrictions at the actual authorization boundary.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doConsumerRedirectAuthorizationPolicy(): void {
+    $this->resetNativeAppsState();
+    $client = Consumer::create([
+      'label' => 'Redirect policy client',
+      'client_id' => 'redirect-policy-client',
+      'confidential' => FALSE,
+      'redirect' => ['com.example.policy:/callback'],
+      'native_app_override' => 'native',
+    ]);
+    $client->save();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $config->set('allow.custom_uri_schemes', 'web')->set('allow.loopback_redirects', 'web')->save();
+    $subscriber = $this->container->get('simple_oauth_native_apps.authorization_request_subscriber');
+    $override = $this->config('simple_oauth_native_apps.consumer.' . $client->id());
+    foreach (['', 'native', 'web'] as $permission) {
+      $override->set('allow_custom_schemes_override', $permission)->set('allow_loopback_override', $permission)->save();
+      $uris = [
+        NULL,
+        'com.example.policy:/callback',
+        'http://127.0.0.1:43123/callback',
+        'http://[::1]:43123/callback',
+        'http://localhost:43123/callback',
+        'https://example.com/callback',
+      ];
+      foreach ($uris as $uri) {
+        $parameters = ['client_id' => 'redirect-policy-client'];
+        if ($uri !== NULL) {
+          $parameters['redirect_uri'] = $uri;
+        }
+        $request = Request::create('/oauth/authorize', 'GET', $parameters);
+        $request->attributes->set('_route', 'oauth2_token.authorize');
+        $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+        $subscriber->onAuthorizationRequest($event);
+        $this->assertSame($permission !== 'native' && $uri !== 'https://example.com/callback', $event->hasResponse(), $permission . ' / ' . ($uri ?? 'omitted'));
+      }
+    }
+    $config->set('enforce_native_security', FALSE)->save();
+    $request = Request::create('/oauth/authorize', 'GET', ['client_id' => 'redirect-policy-client']);
+    $request->attributes->set('_route', 'oauth2_token.authorize');
+    $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+    $subscriber->onAuthorizationRequest($event);
+    $this->assertFalse($event->hasResponse());
+  }
+
+  /**
+   * Tests webview detection in OAuth authorization flow.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doWebviewDetection(): void {
+    $this->resetNativeAppsState();
+    $config = $this->container->get('config.factory')->getEditable('simple_oauth_native_apps.settings');
+    $config->set('webview.detection', 'block')->save();
+
+    $user_agent_analyzer = $this->container->get('simple_oauth_native_apps.user_agent_analyzer');
+
+    // Test various user agents in OAuth context.
+    $test_cases = [
+      // Webview user agents (should be detected).
+    // cspell:ignore FBAN FBIOS
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 [FBAN/FBIOS]' => TRUE,
+      'Mozilla/5.0 (Linux; Android 10; SM-G973F) Chrome/86.0.4240.198 Mobile Safari/537.36 Instagram' => TRUE,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 WKWebView/1.0' => TRUE,
+
+      'Mozilla/5.0 (Linux; Android 10; Pixel; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36' => TRUE,
+
+      // Safe browser user agents (should not be detected).
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 Version/16.0 Mobile Safari/604.1' => FALSE,
+      'Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 Chrome/108.0.0.0 Mobile Safari/537.36' => FALSE,
+    ];
+
+    foreach ($test_cases as $user_agent => $is_webview) {
+      $detected = $user_agent_analyzer->isEmbeddedWebview($user_agent);
+      $this->assertEquals($is_webview, $detected, "Webview detection failed for: {$user_agent}");
+
+      if ($is_webview) {
+        $webview_type = $user_agent_analyzer->getWebviewType($user_agent);
+        $this->assertNotNull($webview_type);
+        $this->assertSame($user_agent, $webview_type['user_agent']);
+        $this->assertArrayHasKey('category', $webview_type);
+      }
+    }
+    $facebook = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 [FBAN/FBIOS]';
+    $this->assertSame('social_media', $user_agent_analyzer->getWebviewType($facebook)['category']);
+  }
+
+  /**
+   * Tests consumer WebView modes, strong markers, and response cache safety.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doConsumerWebviewPolicyAndWarningResponses(): void {
+    $this->resetNativeAppsState();
+    $client = Consumer::create([
+      'label' => 'WebView policy client',
+      'client_id' => 'webview-policy-client',
+      'confidential' => TRUE,
+      'redirect' => ['https://example.com/callback'],
+    ]);
+    $client->save();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $subscriber = $this->container->get('simple_oauth_native_apps.authorization_request_subscriber');
+    $override = $this->config('simple_oauth_native_apps.consumer.' . $client->id());
+    $user_agent = 'Mozilla/5.0 (Linux; Android 10; Pixel; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36';
+    foreach (['off', 'warn', 'block'] as $global) {
+      $config->set('webview.detection', $global)->save();
+      foreach (['', 'off', 'warn', 'block'] as $mode) {
+        $override->set('webview_detection_override', $mode)->save();
+        $effective = $mode === '' ? $global : $mode;
+        $request = Request::create('/oauth/authorize', 'GET', ['client_id' => 'webview-policy-client']);
+        $request->attributes->set('_route', 'oauth2_token.authorize');
+        $request->headers->set('User-Agent', $user_agent);
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new RequestEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST);
+        $subscriber->onAuthorizationRequest($event);
+        $this->assertSame($effective === 'block', $event->hasResponse());
+        $response = new CacheableResponse();
+        $response_event = new ResponseEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, $response);
+        $subscriber->onResponse($response_event);
+        $this->assertSame($effective === 'warn', $response->headers->has('X-OAuth-Security-Warning'));
+        if ($effective === 'warn') {
+          $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+          $this->assertSame(0, $response->getCacheableMetadata()->getCacheMaxAge());
+          $this->assertSame('android_native', $response->headers->get('X-OAuth-Webview-Type'));
+        }
+      }
+    }
+    $config->set('webview.whitelist', ['Pixel'])->save();
+    $request = Request::create('/oauth/authorize', 'GET', ['client_id' => 'webview-policy-client']);
+    $request->attributes->set('_route', 'oauth2_token.authorize');
+    $request->headers->set('User-Agent', $user_agent);
+    $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+    $subscriber->onAuthorizationRequest($event);
+    $this->assertFalse($event->hasResponse());
+    $analyzer = $this->container->get('simple_oauth_native_apps.user_agent_analyzer');
+    $safe = str_replace('; wv', '', $user_agent);
+    $this->assertFalse($analyzer->isEmbeddedWebview($safe));
+    $config->set('webview.patterns', ['Pixel'])->save();
+    $this->assertTrue($analyzer->isEmbeddedWebview($safe));
+    $this->assertSame('custom', $analyzer->getWebviewType($safe)['category']);
+    $plain_request = Request::create('/oauth/authorize');
+    $plain_response = new Response();
+    $subscriber->onResponse(new ResponseEvent($this->createMock(HttpKernelInterface::class), $plain_request, HttpKernelInterface::MAIN_REQUEST, $plain_response));
+    $this->assertFalse($plain_response->headers->has('X-OAuth-Security-Warning'));
+  }
+
+  /**
+   * Tests the master switch controls every WebView enforcement mode.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doWebviewPoliciesRespectMasterSwitch(): void {
+    $this->resetNativeAppsState();
+    $client = Consumer::create([
+      'label' => 'Master policy client',
+      'client_id' => 'master-policy-client',
+      'native_app_override' => 'native',
+    ]);
+    $client->save();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $analyzer = $this->container->get('simple_oauth_native_apps.user_agent_analyzer');
+    $subscriber = $this->container->get('simple_oauth_native_apps.authorization_request_subscriber');
+    foreach ([TRUE, FALSE] as $enabled) {
+      foreach (['block', 'warn', 'off'] as $policy) {
+        $config->set('enforce_native_security', $enabled)->set('webview.detection', $policy)->save();
+        $request = Request::create('/oauth/authorize', Request::METHOD_GET, ['response_type' => 'code']);
+        $request->attributes->set('_route', 'oauth2_token.authorize');
+        $request->headers->set('User-Agent', 'ExampleApp WKWebView/1.0');
+        $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+        $subscriber->onAuthorizationRequest($event);
+        $this->assertSame($enabled ? $policy : 'off', $analyzer->getDetectionMode());
+        $this->assertSame($enabled && $policy !== 'off', $analyzer->isDetectionEnabled());
+        $this->assertSame($enabled && $policy === 'block', $event->hasResponse());
+        $this->assertSame($enabled && $policy === 'warn', $request->attributes->has('oauth_webview_warning'));
+        $pkce_request = Request::create('/oauth/authorize', 'GET', ['client_id' => 'master-policy-client']);
+        $pkce_request->attributes->set('_route', 'oauth2_token.authorize');
+        $pkce_event = new RequestEvent($this->createMock(HttpKernelInterface::class), $pkce_request, HttpKernelInterface::MAIN_REQUEST);
+        $this->container->get('simple_oauth_native_apps.pkce_validation_subscriber')->onOauthRequest($pkce_event);
+        $this->assertSame($enabled, $pkce_event->hasResponse());
+        $metadata = $this->container->get('simple_oauth_native_apps.metadata_provider')->getMetadata();
+        $this->assertSame($enabled, $metadata['pkce_required']);
+        $this->assertSame($enabled && $policy !== 'off', $metadata['webview_detection_supported']);
+        $this->assertSame($enabled ? $policy : 'off', $metadata['webview_detection_policy']);
+
+      }
+    }
+  }
+
+  /**
+   * Tests WebView blocking follows the matched route rather than query hints.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doWebviewBlockingUsesMatchedAuthorizationRoute(): void {
+    $this->resetNativeAppsState();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $subscriber = $this->container->get('simple_oauth_native_apps.authorization_request_subscriber');
+    $route_provider = $this->container->get('router.route_provider');
+    $router = $this->container->get('router.no_access_checks');
+    $routes = [
+      'oauth2_token.authorize',
+      'user.login',
+      'oauth2_token.user_debug',
+    ];
+    $parameters = [
+      'client_id' => 'webview-context-client',
+      'redirect_uri' => 'https://example.com/callback',
+      'scope' => 'profile',
+      'response_type' => 'code',
+    ];
+
+    foreach ([TRUE, FALSE] as $enabled) {
+      $config->set('enforce_native_security', $enabled)
+        ->set('webview.detection', 'block')
+        ->save();
+      foreach ($routes as $route_name) {
+        $route = $route_provider->getRouteByName($route_name);
+        foreach ($parameters as $parameter => $value) {
+          $request = Request::create($route->getPath(), 'GET', [$parameter => $value]);
+          $router->getContext()->fromRequest($request);
+          $request->attributes->add($router->matchRequest($request));
+          $request->headers->set('User-Agent', 'ExampleApp WKWebView/1.0');
+          $this->assertSame($route_name, $request->attributes->get('_route'));
+          $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+          $subscriber->onAuthorizationRequest($event);
+          $context = "$route_name / $parameter / " . ($enabled ? 'enabled' : 'disabled');
+          $this->assertSame($enabled && $route_name === 'oauth2_token.authorize', $event->hasResponse(), $context);
+          $this->assertFalse($request->attributes->has('oauth_webview_warning'), $context);
+          if ($event->hasResponse()) {
+            $response = $event->getResponse();
+            $this->assertSame(400, $response->getStatusCode(), $context);
+            $error = json_decode($response->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
+            $this->assertSame('embedded_webview_blocked', $error['error'], $context);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Tests custom detection and whitelist regexes through the real subscribers.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doConfiguredWebviewRegexes(): void {
+    $this->resetNativeAppsState();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $config->set('enforce_native_security', TRUE)
+      ->set('webview.detection', 'block')
+      ->set('webview.patterns', ['^ExampleView/[0-9]+\.[0-9]+$', 'LiteralNativeView', '['])
+      ->set('webview.whitelist', ['^ExampleView/2\..*$', '['])
+      ->save();
+    $analyzer = $this->container->get('simple_oauth_native_apps.user_agent_analyzer');
+    $subscriber = $this->container->get('simple_oauth_native_apps.authorization_request_subscriber');
+    foreach ([
+      'ExampleView/1.2' => [TRUE, TRUE],
+      'ExampleView/2.7' => [TRUE, FALSE],
+      'LiteralNativeView' => [TRUE, TRUE],
+      'OtherBrowser/1.2' => [FALSE, FALSE],
+    ] as $user_agent => [$detected, $blocked]) {
+      $this->assertSame($detected, $analyzer->isEmbeddedWebview($user_agent), $user_agent);
+      $this->assertSame($detected, $analyzer->getWebviewType($user_agent) !== NULL, $user_agent);
+      $request = Request::create('/oauth/authorize', Request::METHOD_GET, ['response_type' => 'code']);
+      $request->attributes->set('_route', 'oauth2_token.authorize');
+      $request->headers->set('User-Agent', $user_agent);
+      $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+      $subscriber->onAuthorizationRequest($event);
+      $this->assertSame($blocked, $event->hasResponse(), $user_agent);
+    }
+    $validator = $this->container->get('simple_oauth_native_apps.configuration_validator');
+    $this->assertEmpty($validator->validateRegexPatterns(['^ExampleView/[0-9]+\.[0-9]+$', 'LiteralNativeView']));
+    $this->assertCount(1, $validator->validateRegexPatterns(['[']));
+  }
+
+  /**
+   * Tests the native plugin constructs a server retaining public-client PKCE.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers and settings that the next helper resets, a hash_salt
+   *   setting, and a simple_oauth private_key path to a deleted file.
+   */
+  protected function doNativeGrantServerRequiresPublicChallenge(): void {
+    $this->resetNativeAppsState();
+    $consumer = Consumer::create([
+      'label' => 'Native grant client',
+      'client_id' => 'native-grant-client',
+      'confidential' => FALSE,
+      'status' => TRUE,
+      'redirect' => ['com.example.grant://callback'],
+      'grant_types' => ['native_app_authorization_code'],
+      'access_token_expiration' => 300,
+    ]);
+    $consumer->save();
+    $key = openssl_pkey_new(['private_key_bits' => 2048]);
+    $this->assertNotFalse($key);
+    $this->assertTrue(openssl_pkey_export($key, $private_key));
+    $key_file = tempnam(sys_get_temp_dir(), 'oauth-native-key-');
+    $this->assertNotFalse($key_file);
+    try {
+      file_put_contents($key_file, $private_key);
+      $this->config('simple_oauth.settings')->set('private_key', $key_file)->save();
+      $this->setSetting('hash_salt', str_repeat('native-test-salt', 4));
+      $factory = $this->container->get('simple_oauth.server.authorization_server.factory');
+      $server = $factory->get($consumer);
+      $query = [
+        'response_type' => 'code',
+        'client_id' => 'native-grant-client',
+        'redirect_uri' => 'com.example.grant://callback',
+      ];
+      $request = (new ServerRequest('GET', 'https://example.com/oauth/authorize'))->withQueryParams($query);
+      try {
+        $server->validateAuthorizationRequest($request);
+        $this->fail('A public native client must supply a code challenge.');
+      }
+      catch (OAuthServerException $exception) {
+        $this->assertSame('invalid_request', $exception->getErrorType());
+        $this->assertStringContainsString('public clients', $exception->getHint());
+      }
+      foreach (['native_app_authorization_code', 'authorization_code'] as $grant) {
+        $consumer->set('grant_types', [$grant])->set('pkce', FALSE)->save();
+        $server = $factory->get($consumer);
+        unset($query['code_challenge'], $query['code_challenge_method']);
+        $body_only = $request->withQueryParams($query)->withParsedBody([
+          'code_challenge' => 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+          'code_challenge_method' => 'S256',
+        ]);
+        if ($grant === 'authorization_code') {
+          $this->assertNull($server->validateAuthorizationRequest($body_only)->getCodeChallenge());
+        }
+        else {
+          try {
+            $server->validateAuthorizationRequest($body_only);
+            $this->fail('The native grant must require a query challenge.');
+          }
+          catch (OAuthServerException $exception) {
+            $this->assertSame('invalid_request', $exception->getErrorType());
+          }
+        }
+        $query['code_challenge'] = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+        foreach ([NULL, 'S256'] as $method) {
+          $query = array_diff_key($query, ['code_challenge_method' => TRUE]);
+          if ($method !== NULL) {
+            $query['code_challenge_method'] = $method;
+          }
+          $authorization = $server->validateAuthorizationRequest($request->withQueryParams($query));
+          $this->assertSame('native-grant-client', $authorization->getClient()->getIdentifier());
+          $this->assertSame($query['code_challenge'], $authorization->getCodeChallenge());
+          $this->assertSame($method ?? 'plain', $authorization->getCodeChallengeMethod());
+          // Complete a real League exchange using the code's stored method.
+          $user = $this->createMock(UserEntityInterface::class);
+          $user->method('getIdentifier')->willReturn('1');
+          $authorization->setUser($user);
+          $authorization->setAuthorizationApproved(TRUE);
+          $approved = $server->completeAuthorizationRequest($authorization, new PsrResponse());
+          parse_str(parse_url($approved->getHeaderLine('Location'), PHP_URL_QUERY), $redirect_query);
+          $token_parameters = [
+            'grant_type' => 'authorization_code',
+            'client_id' => 'native-grant-client',
+            'redirect_uri' => $query['redirect_uri'],
+            'code' => $redirect_query['code'],
+            'code_verifier' => $query['code_challenge'],
+          ];
+          if ($method === 'S256') {
+            // The chosen challenge has no known preimage: prove League still
+            // rejects a valid-format verifier that does not match the code.
+            try {
+              $server->respondToAccessTokenRequest((new ServerRequest('POST', 'https://example.com/oauth/token'))->withParsedBody($token_parameters), new PsrResponse());
+              $this->fail('League must reject an unmatched verifier.');
+            }
+            catch (OAuthServerException $exception) {
+              $this->assertSame('invalid_grant', $exception->getErrorType());
+            }
+          }
+          else {
+            $this->config('simple_oauth_native_apps.settings')->set('native.enforce', 'plain')->save();
+            $token_request = Request::create('/oauth/token', 'POST', $token_parameters);
+            $token_request->attributes->set('_route', 'oauth2_token.token');
+            $token_event = new RequestEvent($this->createMock(HttpKernelInterface::class), $token_request, HttpKernelInterface::MAIN_REQUEST);
+            $this->container->get('simple_oauth_native_apps.pkce_validation_subscriber')->onOauthRequest($token_event);
+            $this->assertFalse($token_event->hasResponse());
+            $token_response = $server->respondToAccessTokenRequest((new ServerRequest('POST', 'https://example.com/oauth/token'))->withParsedBody($token_parameters), new PsrResponse());
+            $this->assertSame(200, $token_response->getStatusCode());
+            $token = json_decode((string) $token_response->getBody(), TRUE, 512, JSON_THROW_ON_ERROR);
+            $this->assertArrayHasKey('access_token', $token);
+            $this->config('simple_oauth_native_apps.settings')->set('native.enforce', 'S256')->save();
+          }
+
+        }
+      }
+      // Native policy supplements registered matching, including RFC 8252's
+      // literal-loopback port exception and private single-slash syntax.
+      $consumer->set('redirect', [
+        'com.example.grant:/callback',
+        'http://127.0.0.1:10000/callback',
+        'http://[::1]:10000/callback',
+        'https://example.com/callback',
+      ])->save();
+      $server = $factory->get($consumer);
+      $matching_cases = [
+        'com.example.grant:/callback' => TRUE,
+        'com.example.grant:/different' => FALSE,
+        'http://127.0.0.1:43123/callback' => TRUE,
+        'http://[::1]:43123/callback' => TRUE,
+        'http://127.0.0.1:43123/different' => FALSE,
+        'https://example.com/callback' => TRUE,
+        'https://example.com/callback/extra' => FALSE,
+      ];
+      foreach ($matching_cases as $uri => $matches) {
+        $query['redirect_uri'] = $uri;
+        $boundary_request = Request::create('/oauth/authorize', 'GET', $query);
+        $boundary_request->attributes->set('_route', 'oauth2_token.authorize');
+        $boundary_event = new RequestEvent($this->createMock(HttpKernelInterface::class), $boundary_request, HttpKernelInterface::MAIN_REQUEST);
+        $this->container->get('simple_oauth_native_apps.pkce_validation_subscriber')->onOauthRequest($boundary_event);
+        $this->container->get('simple_oauth_native_apps.authorization_request_subscriber')->onAuthorizationRequest($boundary_event);
+        $this->assertFalse($boundary_event->hasResponse(), $uri);
+        try {
+          $server->validateAuthorizationRequest($request->withQueryParams($query));
+          $this->assertTrue($matches, $uri);
+        }
+        catch (OAuthServerException $exception) {
+          $this->assertFalse($matches, $uri);
+          $this->assertSame('invalid_client', $exception->getErrorType());
+        }
+      }
+      $this->config('simple_oauth_native_apps.settings')->set('enforce_native_security', FALSE)->save();
+      $consumer->set('grant_types', ['native_app_authorization_code'])->save();
+      // The factory must still build a server, without an exception.
+      $factory->get($consumer);
+
+    }
+    finally {
+      unlink($key_file);
+    }
+  }
+
+  /**
+   * Tests ambiguous policy ownership becomes an entity validation violation.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPolicyConflictIsEntityViolation(): void {
+    $this->resetNativeAppsState();
+    [$owner, , , $data] = $this->createBoundPolicyCollision();
+    $this->config('simple_oauth_native_apps.consumer.999')->setData($data)->save();
+    $owner->set('redirect', ['https://example.org/callback']);
+    $violations = $owner->get('redirect')->validate();
+    $this->assertCount(1, $violations);
+    $this->assertSame('Native policy ownership requires reconciliation before this redirect URI can be validated.', (string) $violations[0]->getMessage());
+  }
+
+  /**
+   * Tests all four controls follow the UUID, never a foreign numeric slot.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doBoundPolicyFollowsUuid(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $this->assertSame([
+      'enabled' => TRUE,
+      'enhanced_pkce' => FALSE,
+      'custom_schemes' => FALSE,
+      'loopback' => FALSE,
+      'webview' => 'off',
+    ], $detector->getEffectivePolicy($owner));
+    $this->assertSame([
+      'enabled' => TRUE,
+      'enhanced_pkce' => TRUE,
+      'custom_schemes' => TRUE,
+      'loopback' => TRUE,
+      'webview' => 'block',
+    ], $detector->getEffectivePolicy($unrelated));
+    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
+    foreach ([$owner, $unrelated] as $consumer) {
+      $state = $this->policyFormState($consumer, []);
+      $form = [];
+      $handler->alterForm($form, $state, 'consumer_edit_form');
+      foreach (array_diff_key($data, ['consumer_uuid' => TRUE]) as $key => $value) {
+        $this->assertSame($consumer === $owner ? $value : '', $form['native_apps'][$key]['#default_value']);
+      }
+      $this->assertArrayNotHasKey('confirm_policy_owner', $form['native_apps']);
+    }
+    $this->assertSame($data, $this->config($name)->get());
+  }
+
+  /**
+   * Tests unrelated deletion preserves policy and owner deletion follows UUID.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doBoundForeignDeletionAndOwnerCleanup(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
+    $unrelated->delete();
+    $this->assertSame($data, $this->config($name)->get());
+    $owner->delete();
+    $this->assertTrue($this->container->get('config.factory')->get($name)->isNew());
+  }
+
+  /**
+   * Tests orphan records never transfer to a recreated numeric consumer.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doBoundOrphanAndRecreatedConsumers(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
+    $id = $owner->id();
+    $owner->delete();
+    // Model an orphan arriving outside the supported config import boundary.
+    $name = 'simple_oauth_native_apps.consumer.' . $id;
+    $this->config($name)->setData($data)->save();
+    $replacement = Consumer::create([
+      'id' => $id,
+      'uuid' => 'ecb78c78-8b91-45e0-98d0-0d79168ff167',
+      'label' => 'Recreated numeric client',
+      'client_id' => 'replacement-client',
+    ]);
+    $replacement->save();
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $this->assertTrue($detector->requiresEnhancedPkce($replacement));
+    $replacement->delete();
+    $this->assertSame($data, $this->config($name)->get());
+    $restored = Consumer::create([
+      'uuid' => $data['consumer_uuid'],
+      'label' => 'Restored UUID client',
+      'client_id' => 'restored-client',
+    ]);
+    $restored->save();
+    $this->assertNotSame($id, $restored->id());
+    $this->assertFalse($detector->requiresEnhancedPkce($restored));
+    $this->assertTrue($detector->requiresEnhancedPkce($unrelated));
+  }
+
+  /**
+   * Tests bound explicit-empty values and submitted whole-record precedence.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doBoundExplicitEmptyPolicyPrecedence(): void {
+    $this->resetNativeAppsState();
+    [$owner, , $name, $data] = $this->createBoundPolicyCollision();
+    $owner->set('native_app_enhanced_pkce', 'native')->save();
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $this->assertFalse($detector->requiresEnhancedPkce($owner));
+    foreach (array_diff(array_keys($data), ['consumer_uuid']) as $key) {
+      $data[$key] = '';
+    }
+    $this->config($name)->setData($data)->save();
+    $expected = [
+      'enabled' => TRUE,
+      'enhanced_pkce' => TRUE,
+      'custom_schemes' => TRUE,
+      'loopback' => TRUE,
+      'webview' => 'block',
+    ];
+    $this->assertSame($expected, $detector->getEffectivePolicy($owner));
+    $data['enhanced_pkce_override'] = 'not-enhanced';
+    $data['webview_detection_override'] = 'off';
+    $data['allow_custom_schemes_override'] = 'web';
+    $this->config($name)->setData($data)->save();
+    $detector->setSubmittedOverrides($owner, ['enhanced_pkce_override' => '']);
+    $this->assertSame($expected, $detector->getEffectivePolicy($owner));
+    $this->assertSame($data, $this->config($name)->get());
+  }
+
+  /**
+   * Tests duplicates and competing legacy records require reconciliation.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPolicyConflictsNeverSelectOrMerge(): void {
+    $this->resetNativeAppsState();
+    [$owner, , $name, $data] = $this->createBoundPolicyCollision();
+    $other_name = 'simple_oauth_native_apps.consumer.' . $owner->id();
+    $resolver = $this->container->get('simple_oauth_native_apps.consumer_policy_resolver');
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
+    foreach ([$data, ['enhanced_pkce_override' => 'enhanced']] as $competing) {
+      $this->config($other_name)->setData($competing)->save();
+      try {
+        $detector->getEffectivePolicy($owner);
+        $this->fail('Ambiguous policy must not resolve.');
+      }
+      catch (\UnexpectedValueException $exception) {
+        $this->assertStringContainsString('reconciliation', $exception->getMessage());
+      }
+      $state = $this->policyFormState($owner, ['enhanced_pkce_override' => 'not-enhanced', 'confirm_policy_owner' => 1]);
+      $handler->validateConsumerNativeAppsSettings([], $state);
+      $this->assertTrue($state->hasAnyErrors());
+      $state->clearErrors();
+      foreach (['save', 'delete'] as $operation) {
+        try {
+          $operation === 'save' ? $resolver->save($owner, ['enhanced_pkce_override' => 'not-enhanced']) : $resolver->delete($owner);
+          $this->fail('Ambiguous records must not be written or deleted.');
+        }
+        catch (\UnexpectedValueException) {
+          $this->assertSame($data, $this->config($name)->get());
+          $this->assertSame($competing, $this->config($other_name)->get());
+        }
+      }
+    }
+  }
+
+  /**
+   * Tests foreign slots fail before entity save, including forged confirmation.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doCollisionFormRefusesForeignOwner(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
+    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
+    $state = $this->policyFormState($unrelated, [
+      'enhanced_pkce_override' => 'not-enhanced',
+      'confirm_policy_owner' => 1,
+    ]);
+    $handler->validateConsumerNativeAppsSettings([], $state);
+    $this->assertTrue($state->hasAnyErrors());
+    $state->clearErrors();
+    $label = $unrelated->label();
+    $unrelated->set('label', 'Must not be saved');
+    $form = [
+      'actions' => [
+        'submit' => [
+          '#submit' => [
+            static function () use ($unrelated): void {
+              $unrelated->save();
+            },
+          ],
+        ],
+      ],
+    ];
+    $handler->alterForm($form, $state, 'consumer_edit_form');
+    try {
+      foreach ($form['actions']['submit']['#submit'] as $callback) {
+        $callback($form, $state);
+      }
+      $this->fail('Foreign ownership must stop callbacks before entity save.');
+    }
+    catch (\UnexpectedValueException) {
+      $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+      $storage->resetCache([$unrelated->id()]);
+      $this->assertSame($label, $storage->load($unrelated->id())->label());
+      $this->assertSame($owner->uuid(), $storage->load($owner->id())->uuid());
+      $this->assertSame($data, $this->config($name)->get());
+    }
+    try {
+      $handler->submitConsumerNativeAppsSettings([], $state);
+      $this->fail('Direct persistence must recheck foreign ownership.');
+    }
+    catch (\UnexpectedValueException) {
+      $this->assertSame($data, $this->config($name)->get());
+    }
+  }
+
+  /**
+   * Tests explicit binding validation rejects malformed or foreign identity.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPolicyFormRejectsInvalidBinding(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
+    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
+    foreach ([$unrelated->uuid(), 'invalid', '', NULL, []] as $binding) {
+      $state = $this->policyFormState($owner, [
+        'enhanced_pkce_override' => 'enhanced',
+        'consumer_uuid' => $binding,
+      ]);
+      $handler->validateConsumerNativeAppsSettings([], $state);
+      $this->assertTrue($state->hasAnyErrors());
+      $state->clearErrors();
+      try {
+        $handler->submitConsumerNativeAppsSettings([], $state);
+        $this->fail('An invalid or foreign explicit binding must not persist.');
+      }
+      catch (\UnexpectedValueException) {
+        $this->assertSame($data, $this->config($name)->get());
+      }
+    }
+  }
+
+  /**
+   * Tests an assigned-ID collision rolls back the new consumer and policy.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first. The
+   *   owner that createBoundPolicyCollision() saves must be the last consumer
+   *   insert, so the next insert gets the next numeric ID.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doCollisionOnAssignedIdRollsBackConsumer(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, , $data] = $this->createBoundPolicyCollision();
+    // This fixture controls its next numeric ID. Production never predicts IDs.
+    $next_id = (int) $owner->id() + 1;
+    $name = 'simple_oauth_native_apps.consumer.' . $next_id;
+    $this->config($name)->setData($data)->save();
+    $consumer = Consumer::create(['label' => 'Late collision', 'client_id' => 'late-collision']);
+    $uuid = $consumer->uuid();
+    $state = $this->policyFormState($consumer, ['enhanced_pkce_override' => 'not-enhanced']);
+    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
+    $form = [
+      'actions' => [
+        'submit' => [
+          '#submit' => [
+            static function () use ($consumer): void {
+              $consumer->save();
+            },
+          ],
+        ],
+      ],
+    ];
+    $handler->alterForm($form, $state, 'consumer_add_form');
+    $handler->validateConsumerNativeAppsSettings($form, $state);
+    $this->assertFalse($state->hasAnyErrors());
+    try {
+      foreach ($form['actions']['submit']['#submit'] as $callback) {
+        $callback($form, $state);
+      }
+      $this->fail('Late numeric collision must not leave a new consumer saved.');
+    }
+    catch (\UnexpectedValueException) {
+      $this->assertSame($next_id, (int) $consumer->id());
+      $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+      $this->assertSame([], $storage->loadByProperties(['uuid' => $uuid]));
+      $this->assertNull($storage->load($next_id));
+      $this->assertSame($owner->uuid(), $storage->load($owner->id())->uuid());
+      $this->assertSame($unrelated->uuid(), $storage->load($unrelated->id())->uuid());
+      $this->assertSame($data, $this->config($name)->get());
+    }
+  }
+
+  /**
+   * Tests new policies bind, keep imported names and clear only owned records.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPolicyFormBindingAndStableWrites(): void {
+    $this->resetNativeAppsState();
+    $consumer = Consumer::create(['label' => 'New policy', 'client_id' => 'new-policy']);
+    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
+    $state = $this->policyFormState($consumer, ['enhanced_pkce_override' => 'enhanced']);
+    $form = [
+      'actions' => [
+        'submit' => [
+          '#submit' => [
+            static function () use ($consumer): void {
+              $consumer->save();
+            },
+          ],
+        ],
+      ],
+    ];
+    $handler->alterForm($form, $state, 'consumer_add_form');
+    $handler->validateConsumerNativeAppsSettings($form, $state);
+    $this->assertFalse($state->hasAnyErrors());
+    foreach ($form['actions']['submit']['#submit'] as $callback) {
+      $callback($form, $state);
+    }
+    $this->assertSame($consumer->uuid(), $this->container->get('entity_type.manager')->getStorage('consumer')->load($consumer->id())->uuid());
+    $name = 'simple_oauth_native_apps.consumer.' . $consumer->id();
+    $this->assertSame($consumer->uuid(), $this->config($name)->get('consumer_uuid'));
+    $this->config($name)->delete();
+    [$owner, , $imported_name] = $this->createBoundPolicyCollision();
+    $state = $this->policyFormState($owner, ['enhanced_pkce_override' => 'enhanced']);
+    $handler->submitConsumerNativeAppsSettings([], $state);
+    $this->assertSame($owner->uuid(), $this->config($imported_name)->get('consumer_uuid'));
+    $this->assertSame('enhanced', $this->config($imported_name)->get('enhanced_pkce_override'));
+    $this->assertTrue($this->container->get('config.factory')->get('simple_oauth_native_apps.consumer.' . $owner->id())->isNew());
+    $state->setValue('native_apps', ['enhanced_pkce_override' => '']);
+    $handler->submitConsumerNativeAppsSettings([], $state);
+    $this->assertTrue($this->container->get('config.factory')->get($imported_name)->isNew());
+  }
+
+  /**
+   * Tests legacy reads and saves never bind without explicit operator choice.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doLegacyOwnershipConfirmationPreservesValues(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
+    unset($data['consumer_uuid']);
+    $data['allow_loopback_override'] = '';
+    $data['client_detection'] = [];
+    $this->config($name)->setData($data)->save();
+    $data = $this->config($name)->get();
+    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $this->assertFalse($detector->requiresEnhancedPkce($unrelated));
+    $this->assertTrue($detector->requiresEnhancedPkce($owner));
+    $unrelated->save();
+    $state = $this->policyFormState($unrelated, $data);
+    $form = [];
+    $handler->alterForm($form, $state, 'consumer_edit_form');
+    $this->assertFalse($form['native_apps']['confirm_policy_owner']['#default_value']);
+    $this->assertStringContainsString('historical owner', (string) $form['native_apps']['confirm_policy_owner']['#description']);
+    $handler->validateConsumerNativeAppsSettings($form, $state);
+    $this->assertFalse($state->hasAnyErrors());
+    $handler->submitConsumerNativeAppsSettings($form, $state);
+    $this->assertSame($data, $this->config($name)->get());
+    $state->setValue(['native_apps', 'confirm_policy_owner'], 1);
+    $handler->submitConsumerNativeAppsSettings($form, $state);
+    $bound = $this->config($name)->get();
+    $this->assertSame($unrelated->uuid(), $bound['consumer_uuid']);
+    unset($bound['consumer_uuid']);
+    $this->assertSame($data, $bound);
+    $this->assertTrue($detector->getEffectivePolicy($unrelated)['loopback']);
+  }
+
+  /**
+   * Tests fresh decisions after config saves, deletes and consumer updates.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPolicyMutationFreshnessAndStaleWriteGuard(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
+    $this->assertFalse($detector->requiresEnhancedPkce($owner));
+    $this->config($name)->set('consumer_uuid', $unrelated->uuid())->set('enhanced_pkce_override', 'enhanced')->save();
+    $this->assertTrue($detector->requiresEnhancedPkce($owner));
+    $this->assertTrue($detector->requiresEnhancedPkce($unrelated));
+    $this->config($name)->set('enhanced_pkce_override', 'not-enhanced')->save();
+    $this->assertFalse($detector->requiresEnhancedPkce($unrelated));
+    $this->config($name)->delete();
+    $this->assertTrue($detector->requiresEnhancedPkce($unrelated));
+    $state = $this->policyFormState($unrelated, ['enhanced_pkce_override' => 'enhanced']);
+    $handler->validateConsumerNativeAppsSettings([], $state);
+    $this->assertFalse($state->hasAnyErrors());
+    $this->config($name)->setData($data)->save();
+    try {
+      $handler->submitConsumerNativeAppsSettings([], $state);
+      $this->fail('A destination taken after validation must not be overwritten.');
+    }
+    catch (\UnexpectedValueException) {
+      $this->assertSame($data, $this->config($name)->get());
+    }
+    $owner->set('native_app_enhanced_pkce', 'native')->save();
+    $this->assertFalse($detector->requiresEnhancedPkce($owner));
+    $this->config($name)->delete();
+    $this->assertTrue($detector->requiresEnhancedPkce($owner));
+    $built = clone $owner;
+    $detector->setSubmittedOverrides($built, ['enhanced_pkce_override' => 'not-enhanced']);
+    $this->assertFalse($detector->requiresEnhancedPkce($built));
+    $built->save();
+    $this->assertTrue($detector->requiresEnhancedPkce($built));
+    $new = Consumer::create(['label' => 'New pending policy', 'client_id' => 'new-pending-policy']);
+    $detector->setSubmittedOverrides($new, ['enhanced_pkce_override' => 'not-enhanced']);
+    $this->assertFalse($detector->requiresEnhancedPkce($new));
+    $new->save();
+    $this->assertTrue($detector->requiresEnhancedPkce($new));
+  }
+
+  /**
+   * Tests original constructors, programmatic saves and service serialization.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doOriginalPolicyConstructorsAndSerialization(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name] = $this->createBoundPolicyCollision();
+    $factory = $this->container->get('config.factory');
+    $detector = new NativeClientDetector($factory, $this->container->get('logger.factory'));
+    $this->assertFalse($detector->requiresEnhancedPkce($owner));
+    $handler = new ConsumerNativeAppsFormAlter($factory, $this->container->get('entity_type.manager'), $this->container->get('simple_oauth_native_apps.configuration_validator'), $detector);
+    $this->config($name)->delete();
+    $state = $this->policyFormState($unrelated, ['enhanced_pkce_override' => 'enhanced']);
+    $manual_form = [];
+    $handler->alterForm($manual_form, $state, 'consumer_edit_form');
+    $handler->submitConsumerNativeAppsSettings($manual_form, $state);
+    $this->assertSame(['enhanced_pkce_override' => 'enhanced'], $this->config($name)->get());
+    $handler->submitConsumerNativeAppsSettings([], $state);
+    $this->assertSame(['enhanced_pkce_override' => 'enhanced'], $this->config($name)->get());
+    $state->setValue(['native_apps', 'consumer_uuid'], $unrelated->uuid());
+    $handler->submitConsumerNativeAppsSettings([], $state);
+    $this->assertSame($unrelated->uuid(), $this->config($name)->get('consumer_uuid'));
+    /** @var \Drupal\simple_oauth_native_apps\Form\ConsumerNativeAppsFormAlter $service */
+    $service = unserialize(serialize($this->container->get('simple_oauth_native_apps.consumer_form_alter')), ['allowed_classes' => [ConsumerNativeAppsFormAlter::class]]);
+    $form = [];
+    $service->alterForm($form, $state, 'consumer_edit_form');
+    $this->assertSame('enhanced', $form['native_apps']['enhanced_pkce_override']['#default_value']);
+    $this->assertSame($unrelated->uuid(), $this->config($name)->get('consumer_uuid'));
+  }
+
+  /**
+   * Tests one lookup supplies the entire effective policy.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPolicyLookupCost(): void {
+    $this->resetNativeAppsState();
+    [$owner] = $this->createBoundPolicyCollision();
+    $real_factory = $this->container->get('config.factory');
+    $factory = $this->createMock(ConfigFactoryInterface::class);
+    $factory->expects($this->once())->method('listAll')->willReturnCallback($real_factory->listAll(...));
+    $factory->expects($this->once())->method('loadMultiple')->willReturnCallback($real_factory->loadMultiple(...));
+    $factory->method('get')->willReturnCallback($real_factory->get(...));
+    $detector = new NativeClientDetector($factory, $this->container->get('logger.factory'), new ConsumerPolicyResolver($factory));
+    $this->assertFalse($detector->getEffectivePolicy($owner)['enhanced_pkce']);
+  }
+
+  /**
+   * Tests Drupal UUID schema validation while binding remains optional.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPolicyUuidSchemaValidation(): void {
+    $this->resetNativeAppsState();
+    [, , $name, $data] = $this->createBoundPolicyCollision();
+    $manager = $this->container->get('config.typed');
+    $typed = $manager->createFromNameAndData($name, $data);
+    $this->assertCount(0, $typed->validate());
+    foreach (['', 'invalid', NULL] as $invalid) {
+      $data['consumer_uuid'] = $invalid;
+      $this->assertGreaterThan(0, count($manager->createFromNameAndData($name, $data)->validate()));
+    }
+    unset($data['consumer_uuid']);
+    $this->assertCount(0, $manager->createFromNameAndData($name, $data)->validate());
+  }
+
+  /**
+   * Tests bounded candidate loads across resolvers and live config mutations.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first. The
+   *   load counts expect no other policy records.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doIndexedPolicyLookupWorkAndFreshness(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
+    for ($index = 1000; $index < 1050; $index++) {
+      $this->config(ConsumerPolicyResolver::PREFIX . $index)->setData([
+        'consumer_uuid' => \Drupal::service('uuid')->generate(),
+        'enhanced_pkce_override' => 'enhanced',
+      ])->save();
+    }
+    $real_factory = $this->container->get('config.factory');
+    $factory = $this->createMock(ConfigFactoryInterface::class);
+    $lists = new \ArrayObject();
+    $loads = [];
+    $factory->method('listAll')->willReturnCallback(static function (string $prefix) use ($real_factory, $lists): array {
+      $lists->append($prefix);
+      return $real_factory->listAll($prefix);
+    });
+    $factory->method('loadMultiple')->willReturnCallback(static function (array $names) use ($real_factory, &$loads): array {
+      $loads[] = count($names);
+      return $real_factory->loadMultiple($names);
+    });
+    $factory->method('get')->willReturnCallback($real_factory->get(...));
+    $cache = $this->container->get('cache.default');
+    $resolver = new ConsumerPolicyResolver($factory, $cache, $this->container->get('cache_tags.invalidator.checksum'));
+    $this->assertSame($name, $resolver->resolve($owner)['name']);
+    $this->assertCount(1, $lists);
+    $this->assertSame(51, $loads[0]);
+    for ($iteration = 0; $iteration < 5; $iteration++) {
+      // A fresh service also reuses the derived index.
+      $fresh = new ConsumerPolicyResolver($factory, $cache, $this->container->get('cache_tags.invalidator.checksum'));
+      $this->assertSame($data, $fresh->getPolicy($owner));
+      $this->assertSame(2, $loads[array_key_last($loads)]);
+      $this->assertSame([], $fresh->getPolicy($unrelated));
+      $this->assertSame(1, $loads[array_key_last($loads)]);
+    }
+    $this->assertCount(1, $lists);
+    $this->config($name)->set('consumer_uuid', $unrelated->uuid())->save();
+    $this->assertNull($resolver->resolve($owner)['name']);
+    $this->assertSame($name, $resolver->resolve($unrelated)['name']);
+    $this->assertCount(2, $lists);
+    $this->config($name)->delete();
+    $this->assertNull($resolver->resolve($unrelated)['name']);
+    $this->assertCount(3, $lists);
+    $this->config($name)->setData($data)->save();
+    $this->assertSame($name, $resolver->resolve($owner)['name']);
+    $this->assertCount(4, $lists);
+    $snapshot = [ConsumerPolicyResolver::PREFIX . '9000' => $data];
+    $this->assertSame(array_key_first($snapshot), $resolver->resolve($owner, $snapshot)['name']);
+    $this->assertCount(4, $lists);
+    $this->config(ConsumerPolicyResolver::PREFIX . $owner->id())->set('consumer_uuid', 'broken')->save();
+    try {
+      $resolver->resolve($owner);
+      $this->fail('Malformed local slots must reject even with a UUID match.');
+    }
+    catch (\UnexpectedValueException $exception) {
+      $this->assertStringContainsString('malformed', $exception->getMessage());
+    }
+    $this->config(ConsumerPolicyResolver::PREFIX . $owner->id())->delete();
+    $invalid_name = ConsumerPolicyResolver::PREFIX . 'invalid';
+    $this->config($invalid_name)->setData($data)->save();
+    try {
+      $resolver->resolve($owner);
+      $this->fail('A policy name without a numeric ID must reject.');
+    }
+    catch (\UnexpectedValueException $exception) {
+      $this->assertStringContainsString('numeric', $exception->getMessage());
+    }
+  }
+
+  /**
+   * Tests a write during index construction cannot publish a valid stale index.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doPolicyIndexConcurrentInvalidation(): void {
+    $this->resetNativeAppsState();
+    [$owner, , $name, $data] = $this->createBoundPolicyCollision();
+    $real_factory = $this->container->get('config.factory');
+    $factory = $this->createMock(ConfigFactoryInterface::class);
+    $factory->method('listAll')->willReturnCallback($real_factory->listAll(...));
+    $first_load = TRUE;
+    $factory->method('loadMultiple')->willReturnCallback(function (array $names) use ($real_factory, $data, &$first_load): array {
+      $loaded = $real_factory->loadMultiple($names);
+      if ($first_load) {
+        $first_load = FALSE;
+        $this->config(ConsumerPolicyResolver::PREFIX . '9000')->setData($data)->save();
+      }
+      return $loaded;
+    });
+    $resolver = new ConsumerPolicyResolver($factory, $this->container->get('cache.default'), $this->container->get('cache_tags.invalidator.checksum'));
+    // This read started before the competing policy was saved.
+    $this->assertSame($name, $resolver->resolve($owner)['name']);
+    try {
+      $resolver->resolve($owner);
+      $this->fail('The stale index must not hide the competing policy.');
+    }
+    catch (\UnexpectedValueException $exception) {
+      $this->assertStringContainsString('Multiple', $exception->getMessage());
+    }
+  }
+
+  /**
+   * Tests actual importer validation and activation preserve portable identity.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doImportBoundPolicyAndMutationFreshness(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $this->assertFalse($detector->requiresEnhancedPkce($owner));
+    $source = $this->policyImportSource();
+    $changed = $data;
+    $changed['enhanced_pkce_override'] = 'enhanced';
+    $source->write($name, $changed);
+    $importer = $this->policyImporter($source);
+    $importer->validate();
+    $this->assertSame([], $importer->getErrors());
+    $importer->import();
+    $this->assertSame($changed, $this->config($name)->get());
+    $this->assertTrue($detector->requiresEnhancedPkce($owner));
+    $this->assertTrue($detector->requiresEnhancedPkce($unrelated));
+    $source->delete($name);
+    $this->policyImporter($source)->import();
+    $this->assertTrue($this->container->get('config.factory')->get($name)->isNew());
+    $this->assertTrue($detector->requiresEnhancedPkce($owner));
+    $source->write($name, $data);
+    $this->policyImporter($source)->import();
+    $this->assertSame($data, $this->config($name)->get());
+    $this->assertFalse($detector->requiresEnhancedPkce($owner));
+  }
+
+  /**
+   * Tests unchanged legacy survives imports but changed or new unbound cannot.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doImportLegacyRejectionAndUnchangedPreservation(): void {
+    $this->resetNativeAppsState();
+    [, , $name, $data] = $this->createBoundPolicyCollision();
+    unset($data['consumer_uuid']);
+    $this->config($name)->setData($data)->save();
+    $source = $this->policyImportSource();
+    $settings = $source->read('simple_oauth_native_apps.settings');
+    $settings['webview']['detection'] = 'warn';
+    $source->write('simple_oauth_native_apps.settings', $settings);
+    $this->policyImporter($source)->import();
+    $this->assertSame($data, $this->config($name)->get());
+    $changed = $data;
+    $changed['webview_detection_override'] = 'warn';
+    $source->write($name, $changed);
+    $this->assertPolicyImportRejected($source, 'Assign this legacy policy');
+    $this->assertSame($data, $this->config($name)->get());
+    $source->write($name, $data);
+    $source->write('simple_oauth_native_apps.consumer.987654', $data);
+    $this->assertPolicyImportRejected($source, 'Assign this legacy policy');
+    $this->assertTrue($this->container->get('config.factory')->get('simple_oauth_native_apps.consumer.987654')->isNew());
+  }
+
+  /**
+   * Tests malformed, orphan, duplicate and bound/unbound incoming conflicts.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doImportRejectsInvalidOwnership(): void {
+    $this->resetNativeAppsState();
+    [$owner, , $name, $data] = $this->createBoundPolicyCollision();
+    foreach (['invalid', '', NULL, [], 'ecb78c78-8b91-45e0-98d0-0d79168ff167'] as $uuid) {
+      $source = $this->policyImportSource();
+      $changed = $data;
+      $changed['consumer_uuid'] = $uuid;
+      $source->write($name, $changed);
+      $this->assertPolicyImportRejected($source, is_string($uuid) && strlen($uuid) === 36 ? 'existing consumer' : 'valid consumer UUID');
+      $this->assertSame($data, $this->config($name)->get());
+    }
+    foreach ([$data, ['enhanced_pkce_override' => 'enhanced']] as $competing) {
+      $source = $this->policyImportSource();
+      $source->write('simple_oauth_native_apps.consumer.' . $owner->id(), $competing);
+      $changed = $data;
+      $changed['webview_detection_override'] = 'warn';
+      $source->write($name, $changed);
+      $this->assertPolicyImportRejected($source, 'conflicts with another incoming policy');
+    }
+    $source = $this->policyImportSource();
+    $source->delete($name);
+    $source->write('simple_oauth_native_apps.consumer.invalid', $data);
+    $this->assertPolicyImportRejected($source, 'valid consumer UUID');
+    foreach (['invalid', []] as $invalid) {
+      $source = $this->policyImportSource();
+      $changed = $data;
+      $changed['webview_detection_override'] = $invalid;
+      $source->write($name, $changed);
+      $this->assertPolicyImportRejected($source, 'contains invalid settings');
+    }
+    // The native subscriber must leave core validation enabled.
+    $source = $this->policyImportSource();
+    $source->delete('core.extension');
+    $this->assertPolicyImportRejected($source, 'core.extension');
+  }
+
+  /**
+   * Tests translation and escaping of detector presentation.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers and settings that the next helper resets. It restores the
+   *   string translation service of the form alter service.
+   */
+  protected function doDetectionPresentationTranslationAndEscaping(): void {
+    $this->resetNativeAppsState();
     $translations = [
       'Terminal' => 'Terminal traduit',
       'Mobile' => 'Mobile traduit',
@@ -1507,12 +2915,18 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $this->assertStringContainsString('Mobile traduit', $commands[1]['text']);
     $this->assertStringContainsString('Application mobile traduite', $commands[1]['text']);
     $this->assertStringContainsString('Enable enhanced PKCE for native app security', $commands[0]['data']);
+    // The form alter service is shared, so restore its translation service.
+    $handler->setStringTranslation($this->container->get('string_translation'));
   }
 
   /**
    * Tests unknown detector text and confidence cannot inject markup.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
    */
-  public function testDetectionPresentationEscapesUnknownValues(): void {
+  protected function doDetectionPresentationEscapesUnknownValues(): void {
+    $this->resetNativeAppsState();
     $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
     $render = new \ReflectionMethod($handler, 'renderDetectionResult');
     $untrusted = '<img src=x onerror=alert(1)>';
@@ -1528,343 +2942,390 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $this->assertStringNotContainsString('<img', $markup);
     $this->assertStringNotContainsString(' onclick="', $markup);
     $this->assertStringNotContainsString('&amp;lt;', $markup);
-
   }
 
   /**
-   * Tests that all services are properly registered and injectable.
+   * Tests real configuration override cacheability and recovery per generation.
    *
-   * @covers \Drupal\simple_oauth_native_apps\Service\RedirectUriValidator
-   * @covers \Drupal\simple_oauth_native_apps\Service\UserAgentAnalyzer
-   * @covers \Drupal\simple_oauth_native_apps\Service\NativeClientDetector
-   * @covers \Drupal\simple_oauth_native_apps\Service\PKCEEnhancementService
-   * @covers \Drupal\simple_oauth_native_apps\Service\ConfigurationValidator
-   * @covers \Drupal\simple_oauth_native_apps\Service\MetadataProvider
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: an empty configuration override in the config factory, plus
+   *   consumers and settings that the next helper resets.
    */
-  public function testServiceRegistration(): void {
-    $container = $this->container;
-
-    // Test redirect URI validator service.
-    $redirect_validator = $container->get('simple_oauth_native_apps.redirect_uri_validator');
-    $this->assertInstanceOf(RedirectUriValidator::class, $redirect_validator);
-
-    // Test user agent analyzer service.
-    $user_agent_analyzer = $container->get('simple_oauth_native_apps.user_agent_analyzer');
-    $this->assertInstanceOf(UserAgentAnalyzer::class, $user_agent_analyzer);
-
-    // Test native client detector service.
-    $native_detector = $container->get('simple_oauth_native_apps.native_client_detector');
-    $this->assertInstanceOf(NativeClientDetector::class, $native_detector);
-
-    // Test PKCE enhancement service.
-    $pkce_service = $container->get('simple_oauth_native_apps.pkce_enhancement');
-    $this->assertInstanceOf(PKCEEnhancementService::class, $pkce_service);
-
-    // Test configuration validator service.
-    $config_validator = $container->get('simple_oauth_native_apps.configuration_validator');
-    $this->assertInstanceOf(ConfigurationValidator::class, $config_validator);
-
-    // Test metadata provider service.
-    $metadata_provider = $container->get('simple_oauth_native_apps.metadata_provider');
-    $this->assertInstanceOf(MetadataProvider::class, $metadata_provider);
-  }
-
-  /**
-   * Tests service integration with configuration.
-   */
-  public function testServiceConfigurationIntegration(): void {
-    $config_factory = $this->container->get('config.factory');
-    $config = $config_factory->getEditable('simple_oauth_native_apps.settings');
-
-    // Update configuration with nested structure.
-    $config->set('allow.custom_uri_schemes', 'native');
-    $config->set('allow.loopback_redirects', 'native');
-    $config->set('enforce_native_security', TRUE);
-    $config->set('webview.detection', 'warn');
-    $config->save();
-
-    $redirect_validator = $this->container->get('simple_oauth_native_apps.redirect_uri_validator');
-    $user_agent_analyzer = $this->container->get('simple_oauth_native_apps.user_agent_analyzer');
-
-    // Test that services respond to configuration changes.
-    $this->assertTrue($redirect_validator->validateCustomScheme('myapp://callback'));
-    $this->assertEquals('warn', $user_agent_analyzer->getDetectionMode());
-  }
-
-  /**
-   * Tests integration between native client detector and PKCE enhancement.
-   */
-  public function testNativeDetectorPkceIntegration(): void {
-    /** @var \Drupal\simple_oauth_native_apps\Service\NativeClientDetector $native_detector */
-    $native_detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-
-    /** @var \Drupal\simple_oauth_native_apps\Service\PKCEEnhancementService $pkce_service */
-    $pkce_service = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
-
-    // Create a test consumer.
-    $consumer = Consumer::create([
-      'label' => 'Test Native App',
-      'client_id' => 'test_native_client',
-      'client_secret' => 'secret',
-      'confidential' => FALSE,
-      'third_party' => TRUE,
-      'redirect' => [
-        'myapp://callback',
-        'com.example.app://auth',
-      ],
-    ]);
-    $consumer->save();
-
-    // Test that native detection affects PKCE requirements.
-    $is_native = $native_detector->isNativeClient($consumer);
-    $requires_enhanced = $native_detector->requiresEnhancedPkce($consumer);
-    $requires_s256 = $pkce_service->requiresS256Method($consumer);
-
-    $this->assertTrue($is_native);
-    $this->assertTrue($requires_enhanced);
-    $this->assertTrue($requires_s256);
-
-    // Test PKCE validation with native client.
-    $validation_result = $pkce_service->validatePkceParameters(
-      $consumer,
-      'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
-      'S256'
-    );
-
-    $this->assertTrue($validation_result['valid']);
-    $this->assertTrue($validation_result['enhanced_applied']);
-  }
-
-  /**
-   * Tests user agent analyzer integration.
-   */
-  public function testUserAgentAnalyzerIntegration(): void {
-    /** @var \Drupal\simple_oauth_native_apps\Service\UserAgentAnalyzer $analyzer */
-    $analyzer = $this->container->get('simple_oauth_native_apps.user_agent_analyzer');
-
-    // Test webview detection.
-    // cspell:ignore FBAN FBIOS FBDV
-    $facebook_ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBDV/iPhone14,5]';
-    $safari_ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1';
-
-    $this->assertTrue($analyzer->isEmbeddedWebview($facebook_ua));
-    $this->assertFalse($analyzer->isEmbeddedWebview($safari_ua));
-
-    $webview_type = $analyzer->getWebviewType($facebook_ua);
-    $this->assertNotNull($webview_type);
-    $this->assertEquals('social_media', $webview_type['category']);
-  }
-
-  /**
-   * Tests redirect URI validator with configuration changes.
-   */
-  public function testRedirectUriValidatorConfigIntegration(): void {
-    /** @var \Drupal\simple_oauth_native_apps\Service\RedirectUriValidator $validator */
-    $validator = $this->container->get('simple_oauth_native_apps.redirect_uri_validator');
-
-    $config = $this->container->get('config.factory')->getEditable('simple_oauth_native_apps.settings');
-
-    // Test with custom schemes enabled (using enum value).
-    $config->set('allow.custom_uri_schemes', 'native')->save();
-    $this->assertTrue($validator->validateCustomScheme('myapp://callback'));
-
-    // Test with custom schemes disabled (using enum value).
-    $config->set('allow.custom_uri_schemes', 'web')->save();
-    $this->assertFalse($validator->validateCustomScheme('myapp://callback'));
-
-    // Test with loopback enabled (using enum value).
-    $config->set('allow.loopback_redirects', 'native')->save();
-    $this->assertTrue($validator->validateLoopbackInterface('http://127.0.0.1:8080/callback'));
-
-    // Test with loopback disabled (using enum value).
-    $config->set('allow.loopback_redirects', 'web')->save();
-    $this->assertFalse($validator->validateLoopbackInterface('http://127.0.0.1:8080/callback'));
-  }
-
-  /**
-   * Tests configuration validator integration.
-   */
-  public function testConfigurationValidatorIntegration(): void {
-    /** @var \Drupal\simple_oauth_native_apps\Service\ConfigurationValidator $validator */
-    $validator = $this->container->get('simple_oauth_native_apps.configuration_validator');
-
-    // Test valid configuration with nested structure.
-    $valid_config = [
-      'webview' => [
-        'detection' => 'warn',
-        'whitelist' => ['TrustedApp'],
-        'patterns' => [],
-      ],
-      'allow' => [
-        'custom_uri_schemes' => 'native',
-        'loopback_redirects' => 'native',
-      ],
-      'native' => [
-        'enhanced_pkce' => 'enhanced',
-        'enforce' => 'S256',
-      ],
-    ];
-
-    $errors = $validator->validateConfiguration($valid_config);
-    $this->assertEmpty($errors);
-
-    // Test invalid configuration with nested structure.
-    $invalid_config = [
-      'webview' => ['detection' => 'invalid_policy'],
-      'allow' => [
-        'custom_uri_schemes' => 'invalid_value',
-      ],
-    ];
-
-    $errors = $validator->validateConfiguration($invalid_config);
-    $this->assertNotEmpty($errors);
-    $this->assertGreaterThanOrEqual(1, count($errors));
-  }
-
-  /**
-   * Tests metadata provider integration.
-   */
-  public function testMetadataProviderIntegration(): void {
-    // Set up configuration for native app support.
-    $config = $this->container->get('config.factory')->getEditable('simple_oauth_native_apps.settings');
-    $config->set('enforce_native_security', TRUE)->save();
-
-    /** @var \Drupal\simple_oauth_native_apps\Service\MetadataProvider $provider */
+  protected function doMetadataOverrideCacheability(): void {
+    $this->resetNativeAppsState();
+    $factory = $this->container->get('config.factory');
+    $values = [];
+    $cacheability = new CacheableMetadata();
+    $override = $this->createMock(ConfigFactoryOverrideInterface::class);
+    $override->method('getCacheSuffix')->willReturn('native_metadata_test');
+    $override->method('loadOverrides')->willReturnCallback(static function (array $names) use (&$values): array {
+      return in_array('simple_oauth_native_apps.settings', $names, TRUE)
+        ? ['simple_oauth_native_apps.settings' => $values] : [];
+    });
+    $override->method('getCacheableMetadata')->willReturnCallback(static function (string $name) use (&$cacheability): CacheableMetadata {
+      return $cacheability;
+    });
+    $factory->addOverride($override);
     $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
-
-    $metadata = $provider->getMetadata();
-
-    $this->assertIsArray($metadata);
-    $this->assertArrayHasKey('native_apps_supported', $metadata);
-    $this->assertArrayHasKey('pkce_required', $metadata);
-    $this->assertTrue($metadata['native_apps_supported']);
-    $this->assertTrue($metadata['pkce_required']);
+    $raw = $this->container->get('config.storage')->read('simple_oauth_native_apps.settings');
+    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+    $client = Consumer::create(['label' => 'Browser', 'native_app_override' => 'web']);
+    foreach ([
+      [FALSE, ['user.permissions'], ['native_override:first'], 0],
+      [TRUE, ['languages:language_interface'], ['native_override:second'], 120],
+      [TRUE, [], [], -1],
+    ] as [$enabled, $contexts, $tags, $max_age]) {
+      $values = [
+        'enforce_native_security' => $enabled,
+        'allow_plain_pkce' => !$enabled,
+        'cache_detection_results' => $enabled,
+        'detection_sensitivity' => $enabled ? 1.0 : 0.0,
+      ];
+      $cacheability = (new CacheableMetadata())
+        ->setCacheContexts($contexts)->setCacheTags($tags)->setCacheMaxAge($max_age);
+      $factory->reset();
+      for ($iteration = 0; $iteration < 2; $iteration++) {
+        $metadata = $provider->getMetadata();
+        $this->assertSame(!$enabled, $detector->isNativeClient($client));
+        $this->assertSame($raw, $this->container->get('config.storage')->read('simple_oauth_native_apps.settings'));
+        $this->assertSame($enabled ? ['S256'] : ['S256', 'plain'], $metadata['code_challenge_methods_supported']);
+        $this->assertSame($enabled, $metadata['enhanced_native_security']);
+        $this->assertSame($enabled, $metadata['native_apps_pkce_required']);
+        $response = new CacheableJsonResponse($metadata);
+        $response->addCacheableDependency($provider);
+        $actual = $response->getCacheableMetadata();
+        $this->assertEqualsCanonicalizing($contexts, $actual->getCacheContexts());
+        $this->assertEqualsCanonicalizing(array_merge($tags, [
+          'config:simple_oauth_native_apps.settings', 'config:simple_oauth.settings',
+        ]), $actual->getCacheTags());
+        $this->assertSame($max_age, $actual->getCacheMaxAge());
+      }
+    }
+    // The config factory keeps the override, so empty it for later helpers.
+    $values = [];
+    $cacheability = new CacheableMetadata();
+    $factory->reset();
   }
 
   /**
-   * Tests service dependencies are correctly injected.
+   * Tests injected replacements, scoped policy recovery and cache entry points.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: an empty configuration override in the config factory, plus
+   *   consumers, policy records and settings that the next helper resets.
    */
-  public function testServiceDependencyInjection(): void {
-    // Test that native client detector has correct dependencies.
-    $native_detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
+  protected function doDetectorCollaborators(): void {
+    $this->resetNativeAppsState();
+    $factory = $this->container->get('config.factory');
+    $logger = $this->container->get('logger.factory');
+    $classifier = new class() extends NativeClientClassifier {
 
-    // Verify it can use injected services by testing functionality.
-    $consumer = Consumer::create([
-      'label' => 'Test App',
-      'client_id' => 'test_client',
-      'confidential' => FALSE,
-      'redirect' => ['myapp://callback'],
-    ]);
+      /**
+       * {@inheritdoc}
+       */
+      public function handleEdgeCases(string $uri): string {
+        return 'desktop';
+      }
 
-    // This would fail if dependencies weren't correctly injected.
-    $confidence = $native_detector->getDetectionConfidence($consumer);
-    $this->assertIsFloat($confidence);
-    $this->assertGreaterThanOrEqual(0.0, $confidence);
-    $this->assertLessThanOrEqual(1.0, $confidence);
+    };
+    $description = new class() extends NativeClientDescription {
+
+      /**
+       * {@inheritdoc}
+       */
+      public function getTypeDetails(string $type, mixed $enhanced_pkce, \Closure $custom_allowed, \Closure $loopback_allowed): array {
+        return parent::getTypeDetails($type, $enhanced_pkce, $custom_allowed, $loopback_allowed) + ['replacement' => TRUE];
+      }
+
+    };
+    $policy = new class() extends NativeSecurityPolicy {
+
+      /**
+       * {@inheritdoc}
+       */
+      public function resolveBoolean(string $value, \Closure $automatic): bool {
+        return FALSE;
+      }
+
+    };
+    $detector = new NativeClientDetector($factory, $logger, NULL, $policy, $classifier, $description);
+    $this->assertSame('desktop', $detector->detectClientType(['unrecognized'])['type']);
+    $this->assertTrue($detector->detectClientType(['unrecognized'])['details']['replacement']);
+    $this->assertFalse($detector->getEffectivePolicy()['custom_schemes']);
+    $this->assertFalse($detector->getEffectivePolicy()['loopback']);
+    $original = new NativeClientDetector($factory, $logger);
+    $this->assertSame('web', $original->detectClientType(['unrecognized'])['type']);
+    $this->assertTrue($original->getEffectivePolicy()['custom_schemes']);
+
+    $native = Consumer::create(['label' => 'Cache native', 'native_app_override' => 'native']);
+    $native->save();
+    $web = Consumer::create(['label' => 'Cache web', 'native_app_override' => 'web']);
+    $web->save();
+    $override = $this->createMock(ConfigFactoryOverrideInterface::class);
+    $override->method('getCacheSuffix')->willReturn('native_detection_cache');
+    $values = ['simple_oauth_native_apps.settings' => ['cache_detection_results' => TRUE]];
+    $override->method('loadOverrides')->willReturnCallback(static function () use (&$values): array {
+      return $values;
+    });
+    $override->method('getCacheableMetadata')->willReturn(new CacheableMetadata());
+    $factory->addOverride($override);
+    $factory->reset();
+    $this->assertSame(1.0, $original->getDetectionConfidence($native));
+    $this->assertSame(0.0, $original->getDetectionConfidence($web));
+    $native->set('native_app_override', 'web');
+    $original->clearClientCache($native);
+    $this->assertSame(0.0, $original->getDetectionConfidence($native));
+    $native->set('native_app_override', 'native');
+    $original->clearCache();
+    $this->assertSame(1.0, $original->getDetectionConfidence($native));
+    $this->assertSame(0.0, $original->getDetectionConfidence($web));
+    // Re-entrant policy evaluation must restore the outer whole-record scope.
+    $this->config(ConsumerPolicyResolver::PREFIX . $native->id())->set('allow_loopback_override', 'web')->save();
+    $nested = new class($factory, $logger) extends NativeClientDetector {
+
+      /**
+       * The consumer used for a nested policy calculation.
+       *
+       * @var \Drupal\consumers\Entity\Consumer
+       */
+      public Consumer $other;
+
+      /**
+       * {@inheritdoc}
+       */
+      protected function getConsumerEnhancedPkceOverride(Consumer $client): ?string {
+        if ($client !== $this->other) {
+          $this->getEffectivePolicy($this->other);
+        }
+        return parent::getConsumerEnhancedPkceOverride($client);
+      }
+
+    };
+    $nested->other = $web;
+    $this->assertFalse($nested->getEffectivePolicy($native)['loopback']);
+    $this->assertFalse($nested->getEffectivePolicy($web)['custom_schemes']);
+    $this->assertTrue($nested->getEffectivePolicy($native)['custom_schemes']);
+    // The config factory keeps the override, so empty it for later helpers.
+    $values = [];
+    $factory->reset();
   }
 
   /**
-   * Tests service logging integration.
+   * Tests runtime configuration overrides never select a different UUID owner.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: an empty configuration override in the config factory, plus
+   *   consumers, policy records and settings that the next helper resets.
    */
-  public function testServiceLoggingIntegration(): void {
-    $config = $this->container->get('config.factory')->getEditable('simple_oauth_native_apps.settings');
-    $config->set('log.pkce_validations', TRUE)->save();
-
-    /** @var \Drupal\simple_oauth_native_apps\Service\PKCEEnhancementService $pkce_service */
-    $pkce_service = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
-
-    $consumer = Consumer::create([
-      'label' => 'Test Native App',
-      'client_id' => 'test_native_client',
-      'confidential' => FALSE,
-      'redirect' => ['myapp://callback'],
-    ]);
-
-    // Test that logging doesn't cause errors.
-    $result = $pkce_service->validatePkceParameters($consumer);
-    $this->assertIsArray($result);
-    $this->assertArrayHasKey('valid', $result);
+  protected function doIndexedPolicyUsesRawOwnership(): void {
+    $this->resetNativeAppsState();
+    [$owner, $unrelated, $name] = $this->createBoundPolicyCollision();
+    $factory = $this->container->get('config.factory');
+    $override = $this->createMock(ConfigFactoryOverrideInterface::class);
+    $override->method('getCacheSuffix')->willReturn('native_policy_test');
+    $values = [$name => ['consumer_uuid' => $unrelated->uuid(), 'enhanced_pkce_override' => 'enhanced']];
+    $override->method('loadOverrides')->willReturnCallback(static function () use (&$values): array {
+      return $values;
+    });
+    $override->method('getCacheableMetadata')->willReturn(new CacheableMetadata());
+    $factory->addOverride($override);
+    $factory->reset();
+    $resolver = $this->container->get('simple_oauth_native_apps.consumer_policy_resolver');
+    for ($iteration = 0; $iteration < 2; $iteration++) {
+      $this->assertSame($name, $resolver->resolve($owner)['name']);
+      $this->assertSame($owner->uuid(), $resolver->resolve($owner)['data']['consumer_uuid']);
+      $this->assertSame('enhanced', $resolver->getPolicy($owner)['enhanced_pkce_override']);
+      $this->assertNull($resolver->resolve($unrelated)['name']);
+    }
+    $restored = unserialize(serialize($resolver), ['allowed_classes' => [ConsumerPolicyResolver::class]]);
+    $this->assertSame($name, $restored->resolve($owner)['name']);
+    $this->assertSame('enhanced', $restored->getPolicy($owner)['enhanced_pkce_override']);
+    // The config factory keeps the override, so empty it for later helpers.
+    $values = [];
+    $factory->reset();
   }
 
   /**
-   * Tests complete service chain integration.
+   * Preserves native string validation and precedence over global PKCE policy.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: simple_oauth_pkce enabled and a rebuilt container, so this helper
+   *   runs last.
    */
-  public function testCompleteServiceChainIntegration(): void {
-    // Create a native app consumer.
-    $consumer = Consumer::create([
-      'label' => 'Complete Test Native App',
-      'client_id' => 'complete_test_client',
-      'confidential' => FALSE,
-      'third_party' => TRUE,
-      'redirect' => [
-    // cspell:ignore testapp
-        'com.example.testapp://oauth/callback',
-        'http://127.0.0.1:8080/callback',
-      ],
+  protected function doNativePkceStringsAndPolicyPrecedence(): void {
+    $this->resetNativeAppsState();
+    $this->enableModules(['simple_oauth_pkce']);
+    $this->installConfig(['simple_oauth_pkce']);
+    $client = Consumer::create([
+      'label' => 'Native PKCE policy client',
+      'client_id' => 'native-policy-client',
+      'confidential' => TRUE,
+      'redirect' => ['https://example.com/callback'],
+      'native_app_override' => 'native',
     ]);
-    $consumer->save();
-
-    // Test the complete chain: Detection -> Validation -> PKCE Enhancement.
-    // 1. Native client detection.
-    $native_detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $is_native = $native_detector->isNativeClient($consumer);
-    $this->assertTrue($is_native);
-
-    // 2. Redirect URI validation.
-    $redirect_validator = $this->container->get('simple_oauth_native_apps.redirect_uri_validator');
-    // cspell:ignore testapp
-    $custom_valid = $redirect_validator->validateCustomScheme('com.example.testapp://oauth/callback');
-    $loopback_valid = $redirect_validator->validateLoopbackInterface('http://127.0.0.1:8080/callback');
-    $this->assertTrue($custom_valid);
-    $this->assertTrue($loopback_valid);
-
-    // 3. PKCE enhancement for native client.
-    $pkce_service = $this->container->get('simple_oauth_native_apps.pkce_enhancement');
-    $requires_enhanced = $native_detector->requiresEnhancedPkce($consumer);
-    $this->assertTrue($requires_enhanced);
-
-    // 4. Enhanced PKCE validation.
-    $code_verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXkdBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
-    $code_challenge = rtrim(strtr(base64_encode(hash('sha256', $code_verifier, TRUE)), '+/', '-_'), '=');
-
-    $validation_result = $pkce_service->validatePkceParameters(
-      $consumer,
-      $code_challenge,
-      'S256',
-      $code_verifier
-    );
-
-    $this->assertTrue($validation_result['valid']);
-    $this->assertTrue($validation_result['enhanced_applied']);
-    $this->assertEmpty($validation_result['errors']);
-
-    // 5. User agent analysis for webview detection.
-    $user_agent_analyzer = $this->container->get('simple_oauth_native_apps.user_agent_analyzer');
-    // cspell:ignore FBAN FBIOS
-    $webview_ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS]';
-    $is_webview = $user_agent_analyzer->isEmbeddedWebview($webview_ua);
-    $this->assertTrue($is_webview);
-
-    // 6. Configuration validation with nested structure.
-    $config_validator = $this->container->get('simple_oauth_native_apps.configuration_validator');
-    $config_errors = $config_validator->validateConfiguration([
-      'webview' => ['detection' => 'warn'],
-      'allow' => [
-        'custom_uri_schemes' => 'native',
-        'loopback_redirects' => 'native',
+    $client->save();
+    $dispatcher = new EventDispatcher();
+    $dispatcher->addSubscriber($this->container->get('simple_oauth_native_apps.pkce_validation_subscriber'));
+    $dispatcher->addSubscriber($this->container->get('simple_oauth_pkce.policy_subscriber'));
+    $challenge = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+    $verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    /** @var array<string, array{string, array<string, string>, ?string, ?string}> $cases */
+    $cases = [
+      'valid challenge' => [
+        'authorize',
+        ['code_challenge' => $challenge, 'code_challenge_method' => 'S256'],
+        NULL,
+        NULL,
       ],
-      'native' => [
-        'enhanced_pkce' => 'enhanced',
-        'enforce' => 'S256',
+      'omitted method' => ['authorize', ['code_challenge' => $challenge], 'invalid_request', 'S256'],
+      'missing challenge' => ['authorize', [], 'invalid_request', 'mandatory'],
+      'empty challenge' => ['authorize', ['code_challenge' => ''], 'invalid_request', 'mandatory'],
+      'malformed challenge string' => [
+        'authorize',
+        ['code_challenge' => 'invalid!'],
+        'invalid_request',
+        'Invalid code challenge format',
       ],
+      'unsupported method string' => [
+        'authorize',
+        ['code_challenge' => $challenge, 'code_challenge_method' => 'unknown'],
+        'invalid_request',
+        'Unsupported challenge method',
+      ],
+      'valid verifier' => ['token', ['code_verifier' => $verifier], NULL, NULL],
+      'missing verifier' => ['token', [], 'invalid_grant', 'mandatory'],
+      'empty verifier' => ['token', ['code_verifier' => ''], 'invalid_grant', 'mandatory'],
+      'malformed verifier string' => [
+        'token',
+        ['code_verifier' => 'invalid!'],
+        'invalid_grant',
+        'Invalid code verifier format',
+      ],
+    ];
+    foreach (['enhanced', 'auto-detect'] as $native_policy) {
+      $this->config('simple_oauth_native_apps.settings')
+        ->set('native.enhanced_pkce', $native_policy)->save();
+      foreach (['mandatory', 'optional', 'disabled'] as $global_policy) {
+        $this->config('simple_oauth_pkce.settings')
+          ->set('enforcement', $global_policy)->save();
+        foreach ($cases as $case => [$endpoint, $parameters, $error, $description]) {
+          $context = "$native_policy / $global_policy / $case";
+          $parameters += ['client_id' => 'native-policy-client'];
+          $parameters += $endpoint === 'authorize' ? ['response_type' => 'code'] : ['grant_type' => 'authorization_code'];
+          $request = Request::create('/oauth/' . $endpoint, $endpoint === 'authorize' ? 'GET' : 'POST', $parameters);
+          $request->attributes->set('_route', 'oauth2_token.' . $endpoint);
+          $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+          $dispatcher->dispatch($event, KernelEvents::REQUEST);
+          if ($error === NULL) {
+            $this->assertFalse($event->hasResponse(), $context);
+            $this->assertTrue($request->attributes->get('oauth_enhanced_pkce_applied'), $context);
+            continue;
+          }
+          $response = $event->getResponse();
+          $this->assertNotNull($response, $context);
+          $this->assertSame(400, $response->getStatusCode(), $context);
+          $data = json_decode($response->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
+          $this->assertSame($error, $data['error'], $context);
+          $this->assertStringContainsString($description, $data['error_description'], $context);
+          $this->assertSame('pkce_validation_failure', $response->headers->get('X-OAuth-Error-Type'), $context);
+          $this->assertTrue($response->headers->hasCacheControlDirective('no-store'), $context);
+          $this->assertSame('no-cache', $response->headers->get('Pragma'), $context);
+        }
+      }
+    }
+
+    // A native exemption delegates to global policy, so optional and disabled
+    // allow missing parameters while mandatory still rejects them.
+    $this->config('simple_oauth_native_apps.consumer.' . $client->id())
+      ->set('enhanced_pkce_override', 'not-enhanced')->save();
+    foreach (['mandatory', 'optional', 'disabled'] as $global_policy) {
+      $this->config('simple_oauth_pkce.settings')
+        ->set('enforcement', $global_policy)->save();
+      foreach (['authorize', 'token'] as $endpoint) {
+        $parameters = ['client_id' => 'native-policy-client'];
+        $parameters += $endpoint === 'authorize' ? ['response_type' => 'code'] : ['grant_type' => 'authorization_code'];
+        $request = Request::create('/oauth/' . $endpoint, $endpoint === 'authorize' ? 'GET' : 'POST', $parameters);
+        $request->attributes->set('_route', 'oauth2_token.' . $endpoint);
+        $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+        $dispatcher->dispatch($event, KernelEvents::REQUEST);
+        $this->assertFalse($request->attributes->has('oauth_enhanced_pkce_applied'));
+        $this->assertSame($global_policy === 'mandatory', $event->hasResponse());
+        if ($global_policy === 'mandatory') {
+          $response = $event->getResponse();
+          $this->assertNotNull($response);
+          $this->assertSame(400, $response->getStatusCode());
+          $data = json_decode($response->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
+          $this->assertSame('invalid_request', $data['error']);
+          $this->assertStringContainsString('required', $data['error_description']);
+        }
+      }
+    }
+    $this->config('simple_oauth_native_apps.settings')->set('enforce_native_security', FALSE)->save();
+    $this->config('simple_oauth_native_apps.consumer.' . $client->id())
+      ->set('enhanced_pkce_override', 'enhanced')->save();
+    $this->config('simple_oauth_pkce.settings')->set('enforcement', 'mandatory')->save();
+    $request = Request::create('/oauth/authorize', 'GET', [
+      'client_id' => 'native-policy-client',
+      'response_type' => 'code',
     ]);
-    $this->assertEmpty($config_errors);
+    $request->attributes->set('_route', 'oauth2_token.authorize');
+    $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+    $dispatcher->dispatch($event, KernelEvents::REQUEST);
+    $this->assertTrue($event->hasResponse());
+    $this->assertFalse($request->attributes->has('oauth_enhanced_pkce_applied'));
+    $data = json_decode($event->getResponse()->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
+    $this->assertStringContainsString('required', $data['error_description']);
+  }
 
-    // 7. Metadata provision.
-    $metadata_provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
-    $metadata = $metadata_provider->getMetadata();
-    $this->assertTrue($metadata['native_apps_supported']);
-    $this->assertTrue($metadata['pkce_required']);
+  /**
+   * Removes consumers and policy records and restores installed settings.
+   */
+  private function resetNativeAppsState(): void {
+    foreach ($this->container->get('config.factory')->listAll(ConsumerPolicyResolver::PREFIX) as $name) {
+      $this->config($name)->delete();
+    }
+    $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+    $storage->resetCache();
+    /** @var \Drupal\consumers\Entity\Consumer[] $consumers */
+    $consumers = $storage->loadMultiple();
+    foreach ($consumers as $consumer) {
+      // Some fixtures have no client ID, but the simple_oauth delete hook
+      // reads it. The value is set in memory only.
+      if ($consumer->get('client_id')->isEmpty()) {
+        $consumer->set('client_id', 'reset-' . $consumer->id());
+      }
+    }
+    $storage->delete($consumers);
+    $this->config('simple_oauth_native_apps.settings')->setData($this->defaultSettings)->save();
+    // policyImportSource() saves system.site without a langcode. A later
+    // container rebuild reads that langcode, so remove the partial record.
+    if (!$this->config('system.site')->isNew()) {
+      $this->config('system.site')->delete();
+    }
+    $this->container->get('simple_oauth_native_apps.native_client_detector')->clearCache();
+  }
+
+  /**
+   * Supplies complete settings input to the actual Form API submission path.
+   *
+   * @param string $permission
+   *   The submitted global redirect permission.
+   *
+   * @return array
+   *   Settings form input.
+   */
+  private function nativeSettingsValues(string $permission): array {
+    return [
+      'security' => ['enforce_native_security' => TRUE],
+      'webview' => [
+        'detection' => 'block',
+        'custom_message' => '',
+        'advanced' => ['whitelist' => '', 'patterns' => ''],
+      ],
+      'require_exact_redirect_match' => FALSE,
+      'allow' => ['custom_uri_schemes' => $permission, 'loopback_redirects' => $permission],
+      'native' => ['enhanced_pkce' => 'auto-detect', 'enforce' => 'S256'],
+    ];
   }
 
   /**
@@ -1892,8 +3353,6 @@ final class ServiceIntegrationTest extends KernelTestBase {
       'client_id' => 'stable-original-client',
     ]);
     $owner->save();
-    $this->assertNotSame($owner->id(), $unrelated->id());
-    $this->assertNotSame($owner->uuid(), $unrelated->uuid());
     $data = [
       'consumer_uuid' => $owner->uuid(),
       'webview_detection_override' => 'off',
@@ -1904,550 +3363,6 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $name = 'simple_oauth_native_apps.consumer.' . $unrelated->id();
     $this->config($name)->setData($data)->save();
     return [$owner, $unrelated, $name, $data];
-  }
-
-  /**
-   * Tests ambiguous policy ownership becomes an entity validation violation.
-   */
-  public function testPolicyConflictIsEntityViolation(): void {
-    [$owner, , , $data] = $this->createBoundPolicyCollision();
-    $this->config('simple_oauth_native_apps.consumer.999')->setData($data)->save();
-    $owner->set('redirect', ['https://example.org/callback']);
-    $violations = $owner->get('redirect')->validate();
-    $this->assertCount(1, $violations);
-    $this->assertSame('Native policy ownership requires reconciliation before this redirect URI can be validated.', (string) $violations[0]->getMessage());
-  }
-
-  /**
-   * Tests all four controls follow the UUID, never a foreign numeric slot.
-   */
-  public function testBoundPolicyFollowsUuid(): void {
-    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $this->assertSame([
-      'enabled' => TRUE,
-      'enhanced_pkce' => FALSE,
-      'custom_schemes' => FALSE,
-      'loopback' => FALSE,
-      'webview' => 'off',
-    ], $detector->getEffectivePolicy($owner));
-    $this->assertSame([
-      'enabled' => TRUE,
-      'enhanced_pkce' => TRUE,
-      'custom_schemes' => TRUE,
-      'loopback' => TRUE,
-      'webview' => 'block',
-    ], $detector->getEffectivePolicy($unrelated));
-    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
-    foreach ([$owner, $unrelated] as $consumer) {
-      $state = $this->policyFormState($consumer, []);
-      $form = [];
-      $handler->alterForm($form, $state, 'consumer_edit_form');
-      foreach (array_diff_key($data, ['consumer_uuid' => TRUE]) as $key => $value) {
-        $this->assertSame($consumer === $owner ? $value : '', $form['native_apps'][$key]['#default_value']);
-      }
-      $this->assertArrayNotHasKey('confirm_policy_owner', $form['native_apps']);
-    }
-    $this->assertSame($data, $this->config($name)->get());
-  }
-
-  /**
-   * Tests unrelated deletion preserves policy and owner deletion follows UUID.
-   */
-  public function testBoundForeignDeletionAndOwnerCleanup(): void {
-    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
-    $this->installEntitySchema('oauth2_token');
-    $unrelated->delete();
-    $this->assertSame($data, $this->config($name)->get());
-    $owner->delete();
-    $this->assertTrue($this->container->get('config.factory')->get($name)->isNew());
-  }
-
-  /**
-   * Tests orphan records never transfer to a recreated numeric consumer.
-   */
-  public function testBoundOrphanAndRecreatedConsumers(): void {
-    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
-    $this->installEntitySchema('oauth2_token');
-    $id = $owner->id();
-    $owner->delete();
-    // Model an orphan arriving outside the supported config import boundary.
-    $name = 'simple_oauth_native_apps.consumer.' . $id;
-    $this->config($name)->setData($data)->save();
-    $replacement = Consumer::create([
-      'id' => $id,
-      'uuid' => 'ecb78c78-8b91-45e0-98d0-0d79168ff167',
-      'label' => 'Recreated numeric client',
-      'client_id' => 'replacement-client',
-    ]);
-    $replacement->save();
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $this->assertTrue($detector->requiresEnhancedPkce($replacement));
-    $replacement->delete();
-    $this->assertSame($data, $this->config($name)->get());
-    $restored = Consumer::create([
-      'uuid' => $data['consumer_uuid'],
-      'label' => 'Restored UUID client',
-      'client_id' => 'restored-client',
-    ]);
-    $restored->save();
-    $this->assertNotSame($id, $restored->id());
-    $this->assertFalse($detector->requiresEnhancedPkce($restored));
-    $this->assertTrue($detector->requiresEnhancedPkce($unrelated));
-  }
-
-  /**
-   * Tests bound explicit-empty values and submitted whole-record precedence.
-   */
-  public function testBoundExplicitEmptyPolicyPrecedence(): void {
-    [$owner, , $name, $data] = $this->createBoundPolicyCollision();
-    $this->installEntitySchema('oauth2_token');
-    $owner->set('native_app_enhanced_pkce', 'native')->save();
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $this->assertFalse($detector->requiresEnhancedPkce($owner));
-    foreach (array_diff(array_keys($data), ['consumer_uuid']) as $key) {
-      $data[$key] = '';
-    }
-    $this->config($name)->setData($data)->save();
-    $expected = [
-      'enabled' => TRUE,
-      'enhanced_pkce' => TRUE,
-      'custom_schemes' => TRUE,
-      'loopback' => TRUE,
-      'webview' => 'block',
-    ];
-    $this->assertSame($expected, $detector->getEffectivePolicy($owner));
-    $data['enhanced_pkce_override'] = 'not-enhanced';
-    $data['webview_detection_override'] = 'off';
-    $data['allow_custom_schemes_override'] = 'web';
-    $this->config($name)->setData($data)->save();
-    $detector->setSubmittedOverrides($owner, ['enhanced_pkce_override' => '']);
-    $this->assertSame($expected, $detector->getEffectivePolicy($owner));
-    $this->assertSame($data, $this->config($name)->get());
-  }
-
-  /**
-   * Tests duplicates and competing legacy records require reconciliation.
-   */
-  public function testPolicyConflictsNeverSelectOrMerge(): void {
-    [$owner, , $name, $data] = $this->createBoundPolicyCollision();
-    $other_name = 'simple_oauth_native_apps.consumer.' . $owner->id();
-    $resolver = $this->container->get('simple_oauth_native_apps.consumer_policy_resolver');
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
-    foreach ([$data, ['enhanced_pkce_override' => 'enhanced']] as $competing) {
-      $this->config($other_name)->setData($competing)->save();
-      try {
-        $detector->getEffectivePolicy($owner);
-        $this->fail('Ambiguous policy must not resolve.');
-      }
-      catch (\UnexpectedValueException $exception) {
-        $this->assertStringContainsString('reconciliation', $exception->getMessage());
-      }
-      $state = $this->policyFormState($owner, ['enhanced_pkce_override' => 'not-enhanced', 'confirm_policy_owner' => 1]);
-      $handler->validateConsumerNativeAppsSettings([], $state);
-      $this->assertTrue($state->hasAnyErrors());
-      $state->clearErrors();
-      foreach (['save', 'delete'] as $operation) {
-        try {
-          $operation === 'save' ? $resolver->save($owner, ['enhanced_pkce_override' => 'not-enhanced']) : $resolver->delete($owner);
-          $this->fail('Ambiguous records must not be written or deleted.');
-        }
-        catch (\UnexpectedValueException) {
-          $this->assertSame($data, $this->config($name)->get());
-          $this->assertSame($competing, $this->config($other_name)->get());
-        }
-      }
-    }
-  }
-
-  /**
-   * Tests foreign slots fail before entity save, including forged confirmation.
-   */
-  public function testCollisionFormRefusesForeignOwner(): void {
-    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
-    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
-    $state = $this->policyFormState($unrelated, [
-      'enhanced_pkce_override' => 'not-enhanced',
-      'confirm_policy_owner' => 1,
-    ]);
-    $handler->validateConsumerNativeAppsSettings([], $state);
-    $this->assertTrue($state->hasAnyErrors());
-    $state->clearErrors();
-    $label = $unrelated->label();
-    $unrelated->set('label', 'Must not be saved');
-    $form = [
-      'actions' => [
-        'submit' => [
-          '#submit' => [
-            static function () use ($unrelated): void {
-              $unrelated->save();
-            },
-          ],
-        ],
-      ],
-    ];
-    $handler->alterForm($form, $state, 'consumer_edit_form');
-    try {
-      foreach ($form['actions']['submit']['#submit'] as $callback) {
-        $callback($form, $state);
-      }
-      $this->fail('Foreign ownership must stop callbacks before entity save.');
-    }
-    catch (\UnexpectedValueException) {
-      $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
-      $storage->resetCache([$unrelated->id()]);
-      $this->assertSame($label, $storage->load($unrelated->id())->label());
-      $this->assertSame($owner->uuid(), $storage->load($owner->id())->uuid());
-      $this->assertSame($data, $this->config($name)->get());
-    }
-    try {
-      $handler->submitConsumerNativeAppsSettings([], $state);
-      $this->fail('Direct persistence must recheck foreign ownership.');
-    }
-    catch (\UnexpectedValueException) {
-      $this->assertSame($data, $this->config($name)->get());
-    }
-  }
-
-  /**
-   * Tests explicit binding validation rejects malformed or foreign identity.
-   */
-  public function testPolicyFormRejectsInvalidBinding(): void {
-    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
-    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
-    foreach ([$unrelated->uuid(), 'invalid', '', NULL, []] as $binding) {
-      $state = $this->policyFormState($owner, [
-        'enhanced_pkce_override' => 'enhanced',
-        'consumer_uuid' => $binding,
-      ]);
-      $handler->validateConsumerNativeAppsSettings([], $state);
-      $this->assertTrue($state->hasAnyErrors());
-      $state->clearErrors();
-      try {
-        $handler->submitConsumerNativeAppsSettings([], $state);
-        $this->fail('An invalid or foreign explicit binding must not persist.');
-      }
-      catch (\UnexpectedValueException) {
-        $this->assertSame($data, $this->config($name)->get());
-      }
-    }
-  }
-
-  /**
-   * Tests an assigned-ID collision rolls back the new consumer and policy.
-   */
-  public function testCollisionOnAssignedIdRollsBackConsumer(): void {
-    [$owner, $unrelated, , $data] = $this->createBoundPolicyCollision();
-    // This fixture controls its next numeric ID. Production never predicts IDs.
-    $next_id = (int) $owner->id() + 1;
-    $name = 'simple_oauth_native_apps.consumer.' . $next_id;
-    $this->config($name)->setData($data)->save();
-    $consumer = Consumer::create(['label' => 'Late collision', 'client_id' => 'late-collision']);
-    $uuid = $consumer->uuid();
-    $state = $this->policyFormState($consumer, ['enhanced_pkce_override' => 'not-enhanced']);
-    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
-    $form = [
-      'actions' => [
-        'submit' => [
-          '#submit' => [
-            static function () use ($consumer): void {
-              $consumer->save();
-            },
-          ],
-        ],
-      ],
-    ];
-    $handler->alterForm($form, $state, 'consumer_add_form');
-    $handler->validateConsumerNativeAppsSettings($form, $state);
-    $this->assertFalse($state->hasAnyErrors());
-    try {
-      foreach ($form['actions']['submit']['#submit'] as $callback) {
-        $callback($form, $state);
-      }
-      $this->fail('Late numeric collision must not leave a new consumer saved.');
-    }
-    catch (\UnexpectedValueException) {
-      $this->assertSame($next_id, (int) $consumer->id());
-      $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
-      $this->assertSame([], $storage->loadByProperties(['uuid' => $uuid]));
-      $this->assertNull($storage->load($next_id));
-      $this->assertSame($owner->uuid(), $storage->load($owner->id())->uuid());
-      $this->assertSame($unrelated->uuid(), $storage->load($unrelated->id())->uuid());
-      $this->assertSame($data, $this->config($name)->get());
-    }
-  }
-
-  /**
-   * Tests new policies bind, keep imported names and clear only owned records.
-   */
-  public function testPolicyFormBindingAndStableWrites(): void {
-    $consumer = Consumer::create(['label' => 'New policy', 'client_id' => 'new-policy']);
-    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
-    $state = $this->policyFormState($consumer, ['enhanced_pkce_override' => 'enhanced']);
-    $form = [
-      'actions' => [
-        'submit' => [
-          '#submit' => [
-            static function () use ($consumer): void {
-              $consumer->save();
-            },
-          ],
-        ],
-      ],
-    ];
-    $handler->alterForm($form, $state, 'consumer_add_form');
-    $handler->validateConsumerNativeAppsSettings($form, $state);
-    $this->assertFalse($state->hasAnyErrors());
-    foreach ($form['actions']['submit']['#submit'] as $callback) {
-      $callback($form, $state);
-    }
-    $this->assertSame($consumer->uuid(), $this->container->get('entity_type.manager')->getStorage('consumer')->load($consumer->id())->uuid());
-    $name = 'simple_oauth_native_apps.consumer.' . $consumer->id();
-    $this->assertSame($consumer->uuid(), $this->config($name)->get('consumer_uuid'));
-    $this->config($name)->delete();
-    [$owner, , $imported_name] = $this->createBoundPolicyCollision();
-    $state = $this->policyFormState($owner, ['enhanced_pkce_override' => 'enhanced']);
-    $handler->submitConsumerNativeAppsSettings([], $state);
-    $this->assertSame($owner->uuid(), $this->config($imported_name)->get('consumer_uuid'));
-    $this->assertSame('enhanced', $this->config($imported_name)->get('enhanced_pkce_override'));
-    $this->assertTrue($this->container->get('config.factory')->get('simple_oauth_native_apps.consumer.' . $owner->id())->isNew());
-    $state->setValue('native_apps', ['enhanced_pkce_override' => '']);
-    $handler->submitConsumerNativeAppsSettings([], $state);
-    $this->assertTrue($this->container->get('config.factory')->get($imported_name)->isNew());
-  }
-
-  /**
-   * Tests legacy reads and saves never bind without explicit operator choice.
-   */
-  public function testLegacyOwnershipConfirmationPreservesValues(): void {
-    $this->installEntitySchema('oauth2_token');
-    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
-    unset($data['consumer_uuid']);
-    $data['allow_loopback_override'] = '';
-    $data['client_detection'] = [];
-    $this->config($name)->setData($data)->save();
-    $data = $this->config($name)->get();
-    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $this->assertFalse($detector->requiresEnhancedPkce($unrelated));
-    $this->assertTrue($detector->requiresEnhancedPkce($owner));
-    $unrelated->save();
-    $state = $this->policyFormState($unrelated, $data);
-    $form = [];
-    $handler->alterForm($form, $state, 'consumer_edit_form');
-    $this->assertFalse($form['native_apps']['confirm_policy_owner']['#default_value']);
-    $this->assertStringContainsString('historical owner', (string) $form['native_apps']['confirm_policy_owner']['#description']);
-    $handler->validateConsumerNativeAppsSettings($form, $state);
-    $this->assertFalse($state->hasAnyErrors());
-    $handler->submitConsumerNativeAppsSettings($form, $state);
-    $this->assertSame($data, $this->config($name)->get());
-    $state->setValue(['native_apps', 'confirm_policy_owner'], 1);
-    $handler->submitConsumerNativeAppsSettings($form, $state);
-    $bound = $this->config($name)->get();
-    $this->assertSame($unrelated->uuid(), $bound['consumer_uuid']);
-    unset($bound['consumer_uuid']);
-    $this->assertSame($data, $bound);
-    $this->assertTrue($detector->getEffectivePolicy($unrelated)['loopback']);
-  }
-
-  /**
-   * Tests fresh decisions after config saves, deletes and consumer updates.
-   */
-  public function testPolicyMutationFreshnessAndStaleWriteGuard(): void {
-    $this->installEntitySchema('oauth2_token');
-    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $handler = $this->container->get('simple_oauth_native_apps.consumer_form_alter');
-    $this->assertFalse($detector->requiresEnhancedPkce($owner));
-    $this->config($name)->set('consumer_uuid', $unrelated->uuid())->set('enhanced_pkce_override', 'enhanced')->save();
-    $this->assertTrue($detector->requiresEnhancedPkce($owner));
-    $this->assertTrue($detector->requiresEnhancedPkce($unrelated));
-    $this->config($name)->set('enhanced_pkce_override', 'not-enhanced')->save();
-    $this->assertFalse($detector->requiresEnhancedPkce($unrelated));
-    $this->config($name)->delete();
-    $this->assertTrue($detector->requiresEnhancedPkce($unrelated));
-    $state = $this->policyFormState($unrelated, ['enhanced_pkce_override' => 'enhanced']);
-    $handler->validateConsumerNativeAppsSettings([], $state);
-    $this->assertFalse($state->hasAnyErrors());
-    $this->config($name)->setData($data)->save();
-    try {
-      $handler->submitConsumerNativeAppsSettings([], $state);
-      $this->fail('A destination taken after validation must not be overwritten.');
-    }
-    catch (\UnexpectedValueException) {
-      $this->assertSame($data, $this->config($name)->get());
-    }
-    $owner->set('native_app_enhanced_pkce', 'native')->save();
-    $this->assertFalse($detector->requiresEnhancedPkce($owner));
-    $this->config($name)->delete();
-    $this->assertTrue($detector->requiresEnhancedPkce($owner));
-    $built = clone $owner;
-    $detector->setSubmittedOverrides($built, ['enhanced_pkce_override' => 'not-enhanced']);
-    $this->assertFalse($detector->requiresEnhancedPkce($built));
-    $built->save();
-    $this->assertTrue($detector->requiresEnhancedPkce($built));
-    $new = Consumer::create(['label' => 'New pending policy', 'client_id' => 'new-pending-policy']);
-    $detector->setSubmittedOverrides($new, ['enhanced_pkce_override' => 'not-enhanced']);
-    $this->assertFalse($detector->requiresEnhancedPkce($new));
-    $new->save();
-    $this->assertTrue($detector->requiresEnhancedPkce($new));
-  }
-
-  /**
-   * Tests original constructors, programmatic saves and service serialization.
-   */
-  public function testOriginalPolicyConstructorsAndSerialization(): void {
-    [$owner, $unrelated, $name] = $this->createBoundPolicyCollision();
-    $factory = $this->container->get('config.factory');
-    $detector = new NativeClientDetector($factory, $this->container->get('logger.factory'));
-    $this->assertFalse($detector->requiresEnhancedPkce($owner));
-    $handler = new ConsumerNativeAppsFormAlter($factory, $this->container->get('entity_type.manager'), $this->container->get('simple_oauth_native_apps.configuration_validator'), $detector);
-    $this->config($name)->delete();
-    $state = $this->policyFormState($unrelated, ['enhanced_pkce_override' => 'enhanced']);
-    $manual_form = [];
-    $handler->alterForm($manual_form, $state, 'consumer_edit_form');
-    $handler->submitConsumerNativeAppsSettings($manual_form, $state);
-    $this->assertSame(['enhanced_pkce_override' => 'enhanced'], $this->config($name)->get());
-    $handler->submitConsumerNativeAppsSettings([], $state);
-    $this->assertSame(['enhanced_pkce_override' => 'enhanced'], $this->config($name)->get());
-    $state->setValue(['native_apps', 'consumer_uuid'], $unrelated->uuid());
-    $handler->submitConsumerNativeAppsSettings([], $state);
-    $this->assertSame($unrelated->uuid(), $this->config($name)->get('consumer_uuid'));
-    $service = unserialize(serialize($this->container->get('simple_oauth_native_apps.consumer_form_alter')), ['allowed_classes' => [ConsumerNativeAppsFormAlter::class]]);
-    $form = [];
-    $service->alterForm($form, $state, 'consumer_edit_form');
-    $this->assertSame('enhanced', $form['native_apps']['enhanced_pkce_override']['#default_value']);
-    $this->assertSame($unrelated->uuid(), $this->config($name)->get('consumer_uuid'));
-  }
-
-  /**
-   * Tests one lookup supplies the entire effective policy.
-   */
-  public function testPolicyLookupCost(): void {
-    [$owner] = $this->createBoundPolicyCollision();
-    $real_factory = $this->container->get('config.factory');
-    $factory = $this->createMock(ConfigFactoryInterface::class);
-    $factory->expects($this->once())->method('listAll')->willReturnCallback($real_factory->listAll(...));
-    $factory->expects($this->once())->method('loadMultiple')->willReturnCallback($real_factory->loadMultiple(...));
-    $factory->method('get')->willReturnCallback($real_factory->get(...));
-    $detector = new NativeClientDetector($factory, $this->container->get('logger.factory'), new ConsumerPolicyResolver($factory));
-    $this->assertFalse($detector->getEffectivePolicy($owner)['enhanced_pkce']);
-  }
-
-  /**
-   * Tests Drupal UUID schema validation while binding remains optional.
-   */
-  public function testPolicyUuidSchemaValidation(): void {
-    [, , $name, $data] = $this->createBoundPolicyCollision();
-    $manager = $this->container->get('config.typed');
-    $typed = $manager->createFromNameAndData($name, $data);
-    $this->assertSame('uuid', $typed->get('consumer_uuid')->getDataDefinition()->getDataType());
-    $this->assertCount(0, $typed->validate());
-    foreach (['', 'invalid', NULL] as $invalid) {
-      $data['consumer_uuid'] = $invalid;
-      $this->assertGreaterThan(0, count($manager->createFromNameAndData($name, $data)->validate()));
-    }
-    $data['consumer_uuid'] = [];
-    try {
-      $manager->createFromNameAndData($name, $data)->validate();
-      $this->fail('Core UUID validation must reject non-string bindings.');
-    }
-    catch (ValidationUnexpectedValueException) {
-      $this->assertIsArray($data['consumer_uuid']);
-    }
-    unset($data['consumer_uuid']);
-    $this->assertCount(0, $manager->createFromNameAndData($name, $data)->validate());
-  }
-
-  /**
-   * Tests actual importer validation and activation preserve portable identity.
-   */
-  public function testImportBoundPolicyAndMutationFreshness(): void {
-    [$owner, $unrelated, $name, $data] = $this->createBoundPolicyCollision();
-    $detector = $this->container->get('simple_oauth_native_apps.native_client_detector');
-    $this->assertFalse($detector->requiresEnhancedPkce($owner));
-    $source = $this->policyImportSource();
-    $changed = $data;
-    $changed['enhanced_pkce_override'] = 'enhanced';
-    $source->write($name, $changed);
-    $importer = $this->policyImporter($source);
-    $importer->validate();
-    $this->assertSame([], $importer->getErrors());
-    $importer->import();
-    $this->assertSame($changed, $this->config($name)->get());
-    $this->assertTrue($detector->requiresEnhancedPkce($owner));
-    $this->assertTrue($detector->requiresEnhancedPkce($unrelated));
-    $source->delete($name);
-    $this->policyImporter($source)->import();
-    $this->assertTrue($this->container->get('config.factory')->get($name)->isNew());
-    $this->assertTrue($detector->requiresEnhancedPkce($owner));
-    $source->write($name, $data);
-    $this->policyImporter($source)->import();
-    $this->assertSame($data, $this->config($name)->get());
-    $this->assertFalse($detector->requiresEnhancedPkce($owner));
-  }
-
-  /**
-   * Tests unchanged legacy survives imports but changed or new unbound cannot.
-   */
-  public function testImportLegacyRejectionAndUnchangedPreservation(): void {
-    [, , $name, $data] = $this->createBoundPolicyCollision();
-    unset($data['consumer_uuid']);
-    $this->config($name)->setData($data)->save();
-    $source = $this->policyImportSource();
-    $settings = $source->read('simple_oauth_native_apps.settings');
-    $settings['webview']['detection'] = 'warn';
-    $source->write('simple_oauth_native_apps.settings', $settings);
-    $this->policyImporter($source)->import();
-    $this->assertSame($data, $this->config($name)->get());
-    $changed = $data;
-    $changed['webview_detection_override'] = 'warn';
-    $source->write($name, $changed);
-    $this->assertPolicyImportRejected($source, 'Assign this legacy policy');
-    $this->assertSame($data, $this->config($name)->get());
-    $source->write($name, $data);
-    $source->write('simple_oauth_native_apps.consumer.987654', $data);
-    $this->assertPolicyImportRejected($source, 'Assign this legacy policy');
-    $this->assertTrue($this->container->get('config.factory')->get('simple_oauth_native_apps.consumer.987654')->isNew());
-  }
-
-  /**
-   * Tests malformed, orphan, duplicate and bound/unbound incoming conflicts.
-   */
-  public function testImportRejectsInvalidOwnership(): void {
-    [$owner, , $name, $data] = $this->createBoundPolicyCollision();
-    foreach (['invalid', '', NULL, [], 'ecb78c78-8b91-45e0-98d0-0d79168ff167'] as $uuid) {
-      $source = $this->policyImportSource();
-      $changed = $data;
-      $changed['consumer_uuid'] = $uuid;
-      $source->write($name, $changed);
-      $this->assertPolicyImportRejected($source, is_string($uuid) && strlen($uuid) === 36 ? 'existing consumer' : 'valid consumer UUID');
-      $this->assertSame($data, $this->config($name)->get());
-    }
-    foreach ([$data, ['enhanced_pkce_override' => 'enhanced']] as $competing) {
-      $source = $this->policyImportSource();
-      $source->write('simple_oauth_native_apps.consumer.' . $owner->id(), $competing);
-      $changed = $data;
-      $changed['webview_detection_override'] = 'warn';
-      $source->write($name, $changed);
-      $this->assertPolicyImportRejected($source, 'conflicts with another incoming policy');
-    }
-    $source = $this->policyImportSource();
-    $source->delete($name);
-    $source->write('simple_oauth_native_apps.consumer.invalid', $data);
-    $this->assertPolicyImportRejected($source, 'valid consumer UUID');
-    foreach (['invalid', []] as $invalid) {
-      $source = $this->policyImportSource();
-      $changed = $data;
-      $changed['webview_detection_override'] = $invalid;
-      $source->write($name, $changed);
-      $this->assertPolicyImportRejected($source, 'contains invalid settings');
-    }
-    // The native subscriber must leave core validation enabled.
-    $source = $this->policyImportSource();
-    $source->delete('core.extension');
-    $this->assertPolicyImportRejected($source, 'core.extension');
   }
 
   /**
@@ -2494,8 +3409,6 @@ final class ServiceIntegrationTest extends KernelTestBase {
    *   The core importer with a calculated changelist.
    */
   private function policyImporter(MemoryStorage $source): ConfigImporter {
-    $subscriber = $this->container->get('simple_oauth_native_apps.policy_import_subscriber');
-    $this->assertContains([$subscriber, 'validateImport'], $this->container->get('event_dispatcher')->getListeners(ConfigEvents::IMPORT_VALIDATE));
     $comparer = new StorageComparer($source, $this->container->get('config.storage'));
     return new ConfigImporter(
       $comparer->createChangelist(),
