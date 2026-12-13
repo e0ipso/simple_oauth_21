@@ -86,6 +86,13 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   private array $registration = [];
 
   /**
+   * Cached session cookies for the privileged fixture administrator.
+   *
+   * @var \GuzzleHttp\Cookie\CookieJar|null
+   */
+  private ?CookieJar $registrationAdminCookies = NULL;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -558,9 +565,10 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
    * Tests that registration accepts a grant type only after an admin lists it.
    *
    * Needs: the install default of allowed_grant_types, which does not list
-   *   the device grant.
-   * Leaves: the device grant in allowed_grant_types, and an administrator of
-   *   the settings logged in in the browser session.
+   *   the device grant, and an administrator of the settings logged in
+   *   (doClientManagementLifecycle()).
+   * Leaves: the device grant in allowed_grant_types, and the administrator
+   *   logged in in the browser session.
    */
   protected function doGrantTypeAllowlist(): void {
     $metadata = [
@@ -575,7 +583,6 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $this->assertSame(400, $response->getStatusCode(), 'A grant type that is not listed is rejected.');
     $this->assertSame('invalid_client_metadata', Json::decode((string) $response->getBody())['error']);
 
-    $this->drupalLogin($this->drupalCreateUser(['administer simple_oauth entities']));
     $this->drupalGet(self::SETTINGS_PATH);
     $this->submitForm(['allowed_grant_types[' . self::DEVICE_GRANT . ']' => TRUE], 'Save configuration');
     $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
@@ -848,6 +855,10 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     ]);
     $this->assertSame(201, $response->getStatusCode());
     $client_id = Json::decode((string) $response->getBody())['client_id'];
+    // Restart the browser instead of logging out so cached admin cookies stay
+    // valid.
+    $this->getSession()->restart();
+    $this->loggedInUser = FALSE;
     $this->drupalLogin($this->drupalCreateUser(['grant simple_oauth codes', 'access content']));
 
     $query = [
@@ -872,9 +883,10 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   /**
    * Tests the notices that identify self-registered clients to the user.
    *
-   * Needs: the keys from setUp().
-   * Leaves: the scope test:self, the consumer "site_app" and a user with
-   *   "grant simple_oauth codes" logged in.
+   * Needs: the keys from setUp() and a user with "grant simple_oauth codes"
+   *   logged in (doPublicClientRequiresCodeChallenge()).
+   * Leaves: the scope test:self, the consumer "site_app" and that user
+   *   logged in.
    */
   protected function doSelfRegisteredClientNotices(): void {
     $redirect = 'https://client.example:8443/callback';
@@ -903,7 +915,6 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
       'grant_types' => ['authorization_code', self::DEVICE_GRANT],
     ]);
     $admin_client->save();
-    $this->drupalLogin($this->drupalCreateUser(['grant simple_oauth codes', 'access content']));
 
     $clients = [
       [$registration['client_id'], $registration['client_secret'], 'Self-registered app', TRUE],
@@ -1115,11 +1126,15 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
    *   Session cookies for the fixture administrator.
    */
   private function registrationAdministratorCookies(): CookieJar {
+    if ($this->registrationAdminCookies instanceof CookieJar) {
+      return $this->registrationAdminCookies;
+    }
     $definitions = $this->container->get('user.permissions')->getPermissions();
     $permission = 'administer consumer access settings';
     $actor = $this->drupalCreateUser(isset($definitions[$permission]) ? [$permission] : []);
     $this->drupalLogin($actor);
-    return $this->getSessionCookies();
+    $this->registrationAdminCookies = $this->getSessionCookies();
+    return $this->registrationAdminCookies;
   }
 
   /**

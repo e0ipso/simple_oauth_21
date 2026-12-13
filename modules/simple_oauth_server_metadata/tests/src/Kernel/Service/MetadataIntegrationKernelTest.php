@@ -86,6 +86,13 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
   ];
 
   /**
+   * PEM-encoded RSA private key reused across token signing helpers.
+   *
+   * @var string
+   */
+  private string $privateKey = '';
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -98,7 +105,6 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
     $this->installSchema('user', ['users_data']);
     // Reserve UID 1 so that no test account gets superuser access.
     User::create(['name' => 'reserved'])->save();
-    $this->container->get('router.builder')->rebuild();
   }
 
   /**
@@ -1437,6 +1443,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
     $consumer->save();
     $key = openssl_pkey_new(['private_key_bits' => 2048]);
     openssl_pkey_export($key, $private_key);
+    $this->privateKey = $private_key;
     $public_path = $this->siteDirectory . '/issuer-public.key';
     file_put_contents($public_path, openssl_pkey_get_details($key)['key']);
     $this->config('simple_oauth.settings')->set('public_key', $public_path)->save();
@@ -1558,9 +1565,9 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
   /**
    * Tests revocation privacy, session header checks and legacy constructors.
    *
-   * Needs: the user, consumer and token entity schemas, UID 1 is reserved.
-   * Leaves: a public key in the OAuth settings, the "revoker" user as current
-   *   user.
+   * Needs: the user, consumer and token entity schemas, UID 1 is reserved, and
+   *   the signing key pair configured by doAuthenticatedIssuerConsistency().
+   * Leaves: the "revoker" user as current user.
    */
   protected function doRevocationAuthorityAndPrivacy(): void {
     $role = Role::create(['id' => 'revoker', 'label' => 'Revoker']);
@@ -1580,12 +1587,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
       $this->container->get('logger.channel.simple_oauth'),
     );
     $csrf = CsrfTokenController::create($this->container)->csrfToken()->getContent();
-    $key = openssl_pkey_new(['private_key_bits' => 2048]);
-    openssl_pkey_export($key, $private_key);
-    $public_path = $this->siteDirectory . '/revocation-public.key';
-    file_put_contents($public_path, openssl_pkey_get_details($key)['key']);
-    $this->config('simple_oauth.settings')->set('public_key', $public_path)->save();
-    $jwt_config = Configuration::forSymmetricSigner(new Sha256(), InMemory::plainText($private_key));
+    $jwt_config = Configuration::forSymmetricSigner(new Sha256(), InMemory::plainText($this->privateKey));
     $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_token');
     foreach (['access_token', 'refresh_token'] as $type) {
       $token = Oauth2Token::create([
