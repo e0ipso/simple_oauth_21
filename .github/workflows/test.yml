@@ -140,7 +140,7 @@ jobs:
 
           composer require --no-interaction --no-progress --with-all-dependencies \
             "drupal/core-dev:${{ matrix.core-requirement }}" \
-            drupal/coder \
+            "drupal/coder:^8" \
             "drush/drush:${{ matrix.drush }}" \
             "phpstan/phpstan:${{ matrix.phpstan }}" \
             "mglaman/phpstan-drupal:${{ matrix.phpstan-drupal }}" \

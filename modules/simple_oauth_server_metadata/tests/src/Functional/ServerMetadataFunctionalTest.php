@@ -1347,6 +1347,7 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
    *   If an HTTP request cannot be completed.
    */
   private function obtainTokensForUser(UserInterface $user, ?string $token_verifier = NULL, bool $allow_failure = FALSE): array {
+    $this->getSession()->setRequestHeader('Authorization', '');
     $this->ensureLoggedIn($user);
 
     $verifier = str_repeat('x', 64);
