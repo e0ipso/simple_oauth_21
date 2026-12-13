@@ -129,6 +129,7 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $this->doMalformedClientAndGrantParameters();
     $this->doTokenPkceUsesAuthenticatedClientIdentity();
     $this->doEffectivePkceAtRequestBoundaries();
+    $this->doEnhancedPkceMethodForWebClients();
     $this->doConsumerRedirectAuthorizationPolicy();
     $this->doWebviewDetection();
     $this->doConsumerWebviewPolicyAndWarningResponses();
@@ -1688,6 +1689,55 @@ final class ServiceIntegrationTest extends KernelTestBase {
       $subscriber->onOauthRequest($event);
       $this->assertSame($enabled, $event->hasResponse());
     }
+  }
+
+  /**
+   * Tests enhanced PKCE for all clients enforces the method for web clients.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: consumers, policy records and settings that the next helper resets.
+   */
+  protected function doEnhancedPkceMethodForWebClients(): void {
+    $this->resetNativeAppsState();
+    Consumer::create([
+      'label' => 'Enhanced web client',
+      'client_id' => 'enhanced-web-client',
+      'confidential' => FALSE,
+      'redirect' => ['https://client.example/callback'],
+      'native_app_override' => 'web',
+    ])->save();
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $subscriber = $this->container->get('simple_oauth_native_apps.pkce_validation_subscriber');
+    $verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    $challenges = [
+      'plain' => $verifier,
+      'S256' => rtrim(strtr(base64_encode(hash('sha256', $verifier, TRUE)), '+/', '-_'), '='),
+    ];
+    $authorize = function (string $method) use ($subscriber, $challenges): RequestEvent {
+      $request = Request::create('/oauth/authorize', 'GET', [
+        'client_id' => 'enhanced-web-client',
+        'code_challenge' => $challenges[$method],
+        'code_challenge_method' => $method,
+      ]);
+      $request->attributes->set('_route', 'oauth2_token.authorize');
+      $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+      $subscriber->onOauthRequest($event);
+      return $event;
+    };
+
+    $config->set('native.enhanced_pkce', 'enhanced')->set('native.enforce', 'S256')->save();
+    $refused = $authorize('plain');
+    $this->assertTrue($refused->hasResponse());
+    $this->assertSame(400, $refused->getResponse()->getStatusCode());
+    $this->assertFalse($authorize('S256')->hasResponse());
+
+    $config->set('native.enforce', 'plain')->save();
+    $this->assertTrue($authorize('S256')->hasResponse());
+    $this->assertFalse($authorize('plain')->hasResponse());
+
+    // The auto-detect policy keeps standard validation for web clients.
+    $config->set('native.enhanced_pkce', 'auto-detect')->set('native.enforce', 'S256')->save();
+    $this->assertFalse($authorize('plain')->hasResponse());
   }
 
   /**
