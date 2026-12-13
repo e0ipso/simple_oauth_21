@@ -1252,6 +1252,46 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   }
 
   /**
+   * Tests that a registered public client must send a code challenge.
+   *
+   * The optional PKCE module is not installed.
+   */
+  public function testPublicClientRequiresCodeChallenge(): void {
+    $this->setUpKeys();
+    $this->createRegistrationScope('test:read', ['authorization_code']);
+    $redirect = 'https://example.com/callback';
+    $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [
+      RequestOptions::JSON => [
+        'client_name' => 'Public app',
+        'token_endpoint_auth_method' => 'none',
+        'redirect_uris' => [$redirect],
+        'scope' => 'test:read',
+      ],
+    ]);
+    $this->assertSame(201, $response->getStatusCode());
+    $client_id = Json::decode((string) $response->getBody())['client_id'];
+    $this->drupalLogin($this->drupalCreateUser(['grant simple_oauth codes', 'access content']));
+
+    $query = [
+      'response_type' => 'code',
+      'client_id' => $client_id,
+      'redirect_uri' => $redirect,
+      'scope' => 'test:read',
+    ];
+    $this->drupalGet('oauth/authorize', ['query' => $query]);
+    $this->assertSession()->statusCodeEquals(400);
+    $this->assertSession()->responseContains('Code challenge must be provided for public clients');
+
+    $this->drupalGet('oauth/authorize', [
+      'query' => $query + [
+        'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', str_repeat('v', 64), TRUE)), '+/', '-_'), '='),
+        'code_challenge_method' => 'S256',
+      ],
+    ]);
+    $this->assertSession()->buttonExists('Allow');
+  }
+
+  /**
    * Tests that empty static scope fields never disclose the full scope catalog.
    */
   public function testStaticScopeResponsesMatchStoredScopes(): void {
