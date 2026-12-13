@@ -61,9 +61,10 @@ jobs:
             drush: '^13'
             db-version: '10.9'
           # Pin the upstream minimum on a maintained Drupal 10 release.
-          - drupal-core: '10.6.21'
-            core-requirement: '10.6.21'
-            php-version: '8.1'
+          - drupal-core: '10.6.23'
+            core-requirement: '10.6.23'
+            # lcobucci/jwt releases without GHSA-g3gx-p6xp-9gxq need PHP 8.2.
+            php-version: '8.2'
             simple-oauth: '6.1.4'
             phpstan: '^1.12'
             phpstan-drupal: '^1.2.12'

@@ -493,12 +493,12 @@ final class ServiceIntegrationTest extends KernelTestBase {
       foreach ($validators as $validator) {
         $this->assertSame($global_allowed, $validator->validateCustomScheme('myapp:/callback'), $value);
         $this->assertSame($global_allowed, $validator->validateLoopbackInterface('http://[::1]:40000/callback'), $value);
-        foreach (['myapp:/callback', 'http://127.0.0.1:40000/callback'] as $uri) {
+        foreach (['myapp:/callback', 'http://127.0.0.1:40000/callback', 'http://localhost:40000/callback'] as $uri) {
           $this->assertSame($global_allowed, $validator->validateRedirectUri($uri), $value);
           $this->assertSame($global_allowed, $validator->getValidationError($uri) === NULL, $value);
           $this->assertSame($global_allowed, count($standalone->validate($uri, new NativeAppRedirectUri())) === 0, $value);
         }
-        $this->assertFalse($validator->validateLoopbackInterface('http://localhost:40000/callback'));
+        $this->assertFalse($validator->validateLoopbackInterface('http://localhost.example.org:40000/callback'));
         $this->assertFalse($validator->validateCustomScheme('javascript:/callback'));
       }
       $provider = $this->container->get('simple_oauth_native_apps.metadata_provider');
@@ -1083,6 +1083,8 @@ final class ServiceIntegrationTest extends KernelTestBase {
       'https://[::1]:8443/callback' => TRUE,
       'http://127.0.0.1:49152/callback' => TRUE,
       'http://[::1]:49153/callback' => TRUE,
+      'http://LOCALHOST:43210/callback' => TRUE,
+      'http://sub.localhost:43210/callback' => FALSE,
       'http://example.org/callback' => FALSE,
       'http://127.0.0.2:49152/callback' => FALSE,
       'nl.example.app:/callback' => TRUE,
@@ -1321,6 +1323,7 @@ final class ServiceIntegrationTest extends KernelTestBase {
         'com.example.policy:/callback',
         'http://127.0.0.1:43210/callback',
         'http://[::1]:43210/callback',
+        'http://localhost:43210/callback',
         'https://example.com/callback',
       ];
       foreach ($uris as $uri) {
@@ -1333,7 +1336,6 @@ final class ServiceIntegrationTest extends KernelTestBase {
         $this->assertSame(!$allowed, $native_violations !== [], "$permission / $uri");
       }
     }
-    $this->assertFalse($validator->validateConsumerRedirectUri('http://localhost:43210/callback', $client));
   }
 
   /**
