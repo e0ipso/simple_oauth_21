@@ -15,7 +15,9 @@ use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Url;
+use Drupal\simple_oauth\Entities\ClientEntity;
 use Drupal\simple_oauth_client_registration\RegistrationType;
+use League\OAuth2\Server\RequestTypes\AuthorizationRequest;
 
 /**
  * Implements hook_help().
@@ -329,6 +331,85 @@ function simple_oauth_client_registration_form_consumer_form_alter(&$form, FormS
   if (isset($form['logo_uri'])) {
     $form['logo_uri']['#weight'] = $form['image']['#weight'] + 0.1;
   }
+}
+
+/**
+ * Implements hook_form_FORM_ID_alter() for simple_oauth_authorize_form.
+ *
+ * Each visitor can register a client with each name. The consent screen thus
+ * tells the user that a client registered itself, and it shows where the
+ * server sends the user after the decision.
+ */
+function simple_oauth_client_registration_form_simple_oauth_authorize_form_alter(array &$form, FormStateInterface $form_state): void {
+  $auth_request = $form_state->get('auth_request');
+  if (!$auth_request instanceof AuthorizationRequest) {
+    return;
+  }
+  $client = $auth_request->getClient();
+  if (!$client instanceof ClientEntity || RegistrationType::isManual($client->getDrupalEntity())) {
+    return;
+  }
+  // A request without a redirect_uri is valid only when the client has
+  // exactly one registered URI, and the server then redirects to that URI.
+  $registered = (array) $client->getRedirectUri();
+  $redirect_uri = $auth_request->getRedirectUri() ?? reset($registered);
+
+  $form['self_registered'] = [
+    '#type' => 'container',
+    '#weight' => -10,
+    'notice' => [
+      '#markup' => '<p>' . t('This application registered itself on this site. The site administrators did not review it, and its name is not verified.') . '</p>',
+    ],
+    'redirect' => [
+      '#type' => 'item',
+      '#title' => t('After your decision, this site sends you to'),
+      '#plain_text' => is_string($redirect_uri) ? _simple_oauth_client_registration_redirect_target($redirect_uri) : '',
+    ],
+  ];
+}
+
+/**
+ * Gets the part of a redirect URI that identifies its receiver.
+ *
+ * @param string $uri
+ *   The redirect URI.
+ *
+ * @return string
+ *   The scheme, the host and the port, for example 'https://client.example'.
+ *   For a URI without a host, the scheme, for example 'com.example.app:'.
+ */
+function _simple_oauth_client_registration_redirect_target(string $uri): string {
+  $parts = parse_url($uri);
+  if (!is_array($parts) || !isset($parts['scheme'])) {
+    return $uri;
+  }
+  if (!isset($parts['host']) || $parts['host'] === '') {
+    return $parts['scheme'] . ':';
+  }
+  return $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+}
+
+/**
+ * Implements hook_form_FORM_ID_alter() for simple_oauth_device_flow_verification_form.
+ *
+ * The review step tells the user that a client registered itself.
+ */
+function simple_oauth_client_registration_form_simple_oauth_device_flow_verification_form_alter(array &$form, FormStateInterface $form_state): void {
+  $consumer = $form_state->get('consumer');
+  if (!$consumer instanceof ConsumerInterface || RegistrationType::isManual($consumer) || !isset($form['client'])) {
+    return;
+  }
+  // The client item has no weight, so the notice shares its weight and goes
+  // directly before it in the array to render right above it.
+  $container = [
+    '#type' => 'container',
+    '#weight' => $form['client']['#weight'] ?? 0,
+    'notice' => [
+      '#markup' => '<p>' . t('This application registered itself on this site. The site administrators did not review it, and its name is not verified.') . '</p>',
+    ],
+  ];
+  $position = array_search('client', array_keys($form), TRUE);
+  $form = array_slice($form, 0, $position, TRUE) + ['self_registered' => $container] + array_slice($form, $position, NULL, TRUE);
 }
 
 /**

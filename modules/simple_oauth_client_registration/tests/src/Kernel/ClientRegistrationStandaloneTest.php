@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\simple_oauth_client_registration\Kernel;
 
+use Drupal\consumers\Entity\Consumer;
 use Drupal\Core\Form\FormState;
 use Drupal\Core\Routing\UrlGeneratorInterface;
 use Drupal\Core\Session\AnonymousUserSession;
@@ -11,6 +12,7 @@ use Drupal\KernelTests\KernelTestBase;
 use Drupal\simple_oauth_client_registration\Controller\ClientRegistrationController;
 use Drupal\simple_oauth\Authentication\TokenAuthUserInterface;
 use Drupal\simple_oauth_client_registration\Form\ClientRegistrationSettingsForm;
+use Drupal\simple_oauth_client_registration\RegistrationType;
 use Drupal\user\Entity\Role;
 use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\Group;
@@ -47,13 +49,13 @@ final class ClientRegistrationStandaloneTest extends KernelTestBase {
     $this->installEntitySchema('oauth2_token');
     $this->installConfig(['system', 'simple_oauth']);
     Role::create(['id' => 'authenticated', 'label' => 'Authenticated'])->save();
-    $this->container->get('module_installer')->install(['simple_oauth_client_registration']);
   }
 
   /**
    * Tests installation and management do not install or configure metadata.
    */
   public function testStandaloneInstallationAndManagement(): void {
+    $this->container->get('module_installer')->install(['simple_oauth_client_registration']);
     $this->assertFalse($this->container->get('module_handler')->moduleExists('simple_oauth_server_metadata'));
     $this->assertFalse($this->container->has('simple_oauth_server_metadata.endpoint_discovery'));
     $storage = $this->container->get('config.storage');
@@ -83,9 +85,24 @@ final class ClientRegistrationStandaloneTest extends KernelTestBase {
   }
 
   /**
+   * Tests that the installation marks each existing consumer as manual.
+   */
+  public function testInstallationKeepsExistingConsumersManual(): void {
+    $consumer = Consumer::create(['client_id' => 'site_app', 'label' => 'Site app']);
+    $consumer->save();
+    $this->container->get('module_installer')->install(['simple_oauth_client_registration']);
+
+    $consumer = $this->container->get('entity_type.manager')->getStorage('consumer')->loadUnchanged($consumer->id());
+    $this->assertInstanceOf(Consumer::class, $consumer);
+    $this->assertSame(RegistrationType::Manual->value, $consumer->get(RegistrationType::FIELD)->value);
+    $this->assertTrue(RegistrationType::isManual($consumer));
+  }
+
+  /**
    * Tests the registration endpoint follows the registration access setting.
    */
   public function testRegistrationAccessSetting(): void {
+    $this->container->get('module_installer')->install(['simple_oauth_client_registration']);
     Role::create(['id' => 'registrar', 'label' => 'Registrar', 'permissions' => ['register oauth clients']])->save();
     $registrar = User::create(['name' => 'registrar', 'roles' => ['registrar']]);
     $registrar->save();
@@ -136,6 +153,7 @@ final class ClientRegistrationStandaloneTest extends KernelTestBase {
    * Tests registration before and after the access setting update.
    */
   public function testRegistrationAccessUpdate(): void {
+    $this->container->get('module_installer')->install(['simple_oauth_client_registration']);
     $config = $this->config('simple_oauth_client_registration.settings');
     $config->clear('registration_access')->save();
     $builder = $this->container->get('form_builder');

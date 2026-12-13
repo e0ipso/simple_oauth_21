@@ -111,6 +111,7 @@ curl -X POST https://your-site.com/oauth/device_authorization \
 **Endpoint:** `GET /oauth/device`
 
 Displays the user verification form where users enter their device code.
+During review, the form stores the reviewed consumer in the form state as `consumer`, for alter hooks.
 
 #### Query Parameters
 

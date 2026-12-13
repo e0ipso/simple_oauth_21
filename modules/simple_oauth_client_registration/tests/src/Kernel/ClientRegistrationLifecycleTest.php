@@ -18,6 +18,8 @@ use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\Database\StatementInterface;
 use Psr\Log\LoggerInterface;
 use Drupal\consumers\Entity\Consumer;
+use Drupal\simple_oauth\Entity\Oauth2Token;
+use Drupal\simple_oauth_client_registration\RegistrationType;
 use Drupal\simple_oauth_registration_test\RegistrationOperationsDecorator;
 use Drupal\simple_oauth_client_registration\Service\RegistrationTokenService;
 use Drupal\simple_oauth_client_registration\Service\ClientRegistrationOperationsInterface;
@@ -393,6 +395,63 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
     foreach ($operations as $operation) {
       $this->assertContains($operation, $decorator->calls);
     }
+  }
+
+  /**
+   * Tests that the update sets the registration type of existing consumers.
+   *
+   * The update installs the field with the manual type. A consumer with the
+   * description of registration or with a registration access token gets the
+   * dynamic type, and it keeps its access tokens.
+   */
+  public function testRegistrationTypeUpdate(): void {
+    $update_manager = $this->container->get('entity.definition_update_manager');
+    $update_manager->uninstallFieldStorageDefinition($update_manager->getFieldStorageDefinition(RegistrationType::FIELD, 'consumer'));
+    $manual = $this->directConsumer('site-app');
+    $described = Consumer::create([
+      'client_id' => 'described',
+      'label' => 'Described client',
+      'description' => ClientRegistrationService::DESCRIPTION,
+    ]);
+    $described->save();
+    $registered = $this->directConsumer('registered');
+    $this->container->get('simple_oauth_client_registration.service.token')->generateRegistrationAccessToken('registered');
+    $access_token = Oauth2Token::create([
+      'bundle' => 'access_token',
+      'client' => $registered->id(),
+      'value' => 'registered-access-token',
+      'expire' => time() + 300,
+    ]);
+    $access_token->save();
+
+    $this->container->get('module_handler')->loadInclude('simple_oauth_client_registration', 'install');
+    simple_oauth_client_registration_update_10003();
+
+    $this->container->get('entity_type.manager')->getStorage('consumer')->resetCache();
+    $expected = [
+      $manual->id() => RegistrationType::Manual->value,
+      $described->id() => RegistrationType::Dynamic->value,
+      $registered->id() => RegistrationType::Dynamic->value,
+    ];
+    foreach ($expected as $id => $type) {
+      $this->assertSame($type, $this->loadConsumer($id)->get(RegistrationType::FIELD)->value);
+    }
+    $this->assertNotNull(Oauth2Token::load($access_token->id()));
+  }
+
+  /**
+   * Loads a consumer by its entity ID.
+   *
+   * @param int|string $id
+   *   The entity ID.
+   *
+   * @return \Drupal\consumers\Entity\Consumer
+   *   The consumer.
+   */
+  private function loadConsumer(int|string $id): Consumer {
+    $consumer = Consumer::load($id);
+    $this->assertInstanceOf(Consumer::class, $consumer);
+    return $consumer;
   }
 
   /**

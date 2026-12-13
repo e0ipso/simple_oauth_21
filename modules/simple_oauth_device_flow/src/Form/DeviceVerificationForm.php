@@ -11,6 +11,7 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Url;
 use Drupal\simple_oauth_device_flow\Repository\DeviceVerificationOperationsInterface;
 use Drupal\simple_oauth_device_flow\Entity\DeviceCode;
+use Drupal\simple_oauth\Entities\ClientEntityInterface;
 use Drupal\simple_oauth\Entities\ScopeEntity;
 use League\OAuth2\Server\Repositories\DeviceCodeRepositoryInterface;
 use Drupal\simple_oauth_device_flow\Service\DeviceCodeService;
@@ -244,6 +245,10 @@ final class DeviceVerificationForm extends FormBase {
           '#title' => $this->t('Application'),
           '#plain_text' => $client->getName() . ' (' . $client->getIdentifier() . ')',
         ];
+        // Alter hooks can use the reviewed consumer.
+        if ($client instanceof ClientEntityInterface) {
+          $form_state->set('consumer', $client->getDrupalEntity());
+        }
         $items = [];
         foreach ($device->getScopes() as $scope) {
           $description = $scope instanceof ScopeEntity ? $scope->getDescription('urn:ietf:params:oauth:grant-type:device_code') : '';
