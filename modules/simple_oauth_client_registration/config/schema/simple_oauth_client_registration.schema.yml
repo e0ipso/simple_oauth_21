@@ -7,9 +7,7 @@ simple_oauth_client_registration.settings:
       label: 'Who can register clients'
       constraints:
         Choice:
-          - open
-          - permission
-          - disabled
+          choices: ['open', 'permission', 'disabled']
     default_grant_types:
       type: sequence
       label: 'Default grant types for DCR clients'

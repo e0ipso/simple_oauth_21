@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\simple_oauth_client_registration\Kernel;
 
+use Drupal\Core\Form\FormState;
 use Drupal\Core\Routing\UrlGeneratorInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\simple_oauth_client_registration\Controller\ClientRegistrationController;
+use Drupal\simple_oauth\Authentication\TokenAuthUserInterface;
+use Drupal\simple_oauth_client_registration\Form\ClientRegistrationSettingsForm;
 use Drupal\user\Entity\Role;
 use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\Group;
@@ -33,16 +36,24 @@ final class ClientRegistrationStandaloneTest extends KernelTestBase {
   ];
 
   /**
-   * Tests installation and management do not install or configure metadata.
+   * {@inheritdoc}
    */
-  public function testStandaloneInstallationAndManagement(): void {
+  protected function setUp(): void {
+    parent::setUp();
     $this->installEntitySchema('user');
+    $this->installSchema('user', ['users_data']);
     $this->installEntitySchema('file');
     $this->installEntitySchema('consumer');
     $this->installEntitySchema('oauth2_token');
     $this->installConfig(['system', 'simple_oauth']);
     Role::create(['id' => 'authenticated', 'label' => 'Authenticated'])->save();
     $this->container->get('module_installer')->install(['simple_oauth_client_registration']);
+  }
+
+  /**
+   * Tests installation and management do not install or configure metadata.
+   */
+  public function testStandaloneInstallationAndManagement(): void {
     $this->assertFalse($this->container->get('module_handler')->moduleExists('simple_oauth_server_metadata'));
     $this->assertFalse($this->container->has('simple_oauth_server_metadata.endpoint_discovery'));
     $storage = $this->container->get('config.storage');
@@ -54,6 +65,8 @@ final class ClientRegistrationStandaloneTest extends KernelTestBase {
     $response = $controller->register(Request::create('/oauth/register', 'POST', content: '{"redirect_uris":["https://example.org/callback"]}'));
     $this->assertSame(201, $response->getStatusCode(), $response->getContent());
     $data = json_decode($response->getContent(), TRUE);
+    // Disabling new registrations must leave existing clients manageable.
+    $this->config('simple_oauth_client_registration.settings')->set('registration_access', 'disabled')->save();
     foreach (['GET' => 200, 'PUT' => 200, 'DELETE' => 204] as $method => $status) {
       $request = Request::create('/oauth/register/' . $data['client_id'], $method, content: '{"client_name":"Standalone edit"}');
       $request->headers->set('Authorization', 'Bearer ' . $data['registration_access_token']);
@@ -73,50 +86,75 @@ final class ClientRegistrationStandaloneTest extends KernelTestBase {
    * Tests the registration endpoint follows the registration access setting.
    */
   public function testRegistrationAccessSetting(): void {
-    $this->installEntitySchema('user');
-    $this->installEntitySchema('file');
-    $this->installEntitySchema('consumer');
-    $this->installEntitySchema('oauth2_token');
-    $this->installConfig(['system', 'simple_oauth']);
-    Role::create(['id' => 'authenticated', 'label' => 'Authenticated'])->save();
     Role::create(['id' => 'registrar', 'label' => 'Registrar', 'permissions' => ['register oauth clients']])->save();
-    $this->container->get('module_installer')->install(['simple_oauth_client_registration']);
-    $anonymous = new AnonymousUserSession();
     $registrar = User::create(['name' => 'registrar', 'roles' => ['registrar']]);
     $registrar->save();
-    $controller = ClientRegistrationController::create($this->container);
+    $anonymous = new AnonymousUserSession();
+    $allowed = $this->createMock(TokenAuthUserInterface::class);
+    $allowed->method('hasPermission')->willReturnMap([['register oauth clients', TRUE]]);
+    $denied = $this->createMock(TokenAuthUserInterface::class);
+    $denied->method('hasPermission')->willReturn(FALSE);
     $config = $this->config('simple_oauth_client_registration.settings');
-
     $this->assertSame('open', $config->get('registration_access'));
-    $this->assertTrue($controller->access($anonymous)->isAllowed());
 
-    $config->set('registration_access', 'permission')->save();
-    $this->assertFalse($controller->access($anonymous)->isAllowed());
-    $this->assertTrue($controller->access($registrar)->isAllowed());
-
-    $config->set('registration_access', 'disabled')->save();
-    $this->assertTrue($controller->access($registrar)->isForbidden());
-
-    $config->clear('registration_access')->save();
-    $this->assertTrue($controller->access($anonymous)->isAllowed());
-
-    $expected = ['open' => 201, 'permission' => 401, 'disabled' => 403];
-    foreach ($expected as $access => $status) {
+    $cases = [
+      ['open', $anonymous, 201],
+      ['open', $registrar, 201],
+      ['permission', $anonymous, 401],
+      ['permission', $registrar, 401],
+      ['permission', $denied, 403],
+      ['permission', $allowed, 201],
+      ['disabled', $anonymous, 403],
+      ['disabled', $registrar, 403],
+      ['disabled', $allowed, 403],
+    ];
+    foreach ($cases as [$access, $account, $status]) {
       $config->set('registration_access', $access)->save();
+      $this->container->get('current_user')->setAccount($account);
       $server = [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_ACCEPT' => 'application/json',
       ];
       $request = Request::create('/oauth/register', 'POST', server: $server, content: '{"redirect_uris":["https://example.org/callback"]}');
+      if ($account === $registrar) {
+        $options = $this->container->get('session_configuration')->getOptions($request);
+        $request->cookies->set($options['name'], 'session');
+      }
       $response = $this->container->get('http_kernel')->handle($request);
       $this->assertSame($status, $response->getStatusCode(), $access . ': ' . $response->getContent());
       $this->assertStringContainsString('application/json', (string) $response->headers->get('Content-Type'), $access);
       $this->assertSame('*', $response->headers->get('Access-Control-Allow-Origin'), $access);
+      $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
       if ($status !== 201) {
         $this->assertSame('access_denied', json_decode((string) $response->getContent(), TRUE)['error'], $access);
       }
       $this->assertSame($status === 401 ? 'Bearer' : NULL, $response->headers->get('WWW-Authenticate'), $access);
     }
+  }
+
+  /**
+   * Tests registration before and after the access setting update.
+   */
+  public function testRegistrationAccessUpdate(): void {
+    $config = $this->config('simple_oauth_client_registration.settings');
+    $config->clear('registration_access')->save();
+    $builder = $this->container->get('form_builder');
+    $form = $builder->getForm(ClientRegistrationSettingsForm::class);
+    $this->assertSame('open', $form['registration_access']['#value']);
+    $controller = ClientRegistrationController::create($this->container);
+    $response = $controller->register(Request::create('/oauth/register', 'POST', content: '{"redirect_uris":["https://example.org/callback"]}'));
+    $this->assertSame(201, $response->getStatusCode());
+    $this->container->get('module_handler')->loadInclude('simple_oauth_client_registration', 'install');
+    simple_oauth_client_registration_update_10002();
+    $this->assertSame('open', $this->config('simple_oauth_client_registration.settings')->get('registration_access'));
+    $state = (new FormState())->setValues([
+      'registration_access' => 'disabled',
+      'default_grant_types' => ['authorization_code' => 'authorization_code'],
+    ]);
+    $builder->submitForm(ClientRegistrationSettingsForm::class, $state);
+    $this->assertSame([], $state->getErrors());
+    simple_oauth_client_registration_update_10002();
+    $this->assertSame('disabled', $this->config('simple_oauth_client_registration.settings')->get('registration_access'));
   }
 
 }

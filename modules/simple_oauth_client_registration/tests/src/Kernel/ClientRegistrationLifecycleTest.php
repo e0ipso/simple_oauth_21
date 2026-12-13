@@ -77,6 +77,7 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
   protected function setUp(): void {
     parent::setUp();
     $this->installEntitySchema('user');
+    $this->installSchema('user', ['users_data']);
     $this->installEntitySchema('file');
     $this->installEntitySchema('consumer');
     $this->installEntitySchema('oauth2_token');
