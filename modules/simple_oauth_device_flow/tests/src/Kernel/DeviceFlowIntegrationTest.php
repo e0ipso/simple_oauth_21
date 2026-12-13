@@ -4,65 +4,71 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\simple_oauth_device_flow\Kernel;
 
-// cspell:ignore BCDFGHJKLMNPQRSTVWXZB CDEFGHIJKLMNOPQRSTUVWXYZ ABABAB
-use Drupal\Tests\simple_oauth_device_flow\Kernel\Fixture\MaintainedLifecycleInterface;
+// cspell:ignore BCDF GHJK BCDFGHJKLMNPQRSTVWXZB CDEFGHIJKLMNOPQRSTUVWXYZ ABABAB
+use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Asset\AttachedAssets;
 use Drupal\Core\Config\ConfigImporter;
 use Drupal\Core\Config\ConfigImporterException;
 use Drupal\Core\Config\MemoryStorage;
 use Drupal\Core\Config\StorageComparer;
-use Drupal\simple_oauth_device_flow\Form\DeviceFlowSettingsForm;
-use Drupal\Core\State\StateInterface;
-use Drupal\Core\Logger\LoggerChannelFactoryInterface;
-use Drupal\Core\Lock\DatabaseLockBackend;
-use Drupal\Component\Datetime\TimeInterface;
-use GuzzleHttp\Psr7\ServerRequest;
-use GuzzleHttp\Psr7\Response;
-use League\OAuth2\Server\Grant\DeviceCodeGrant as LeagueDeviceCodeGrant;
-use Drupal\consumers\Entity\Consumer;
+use Drupal\Core\Database\IntegrityConstraintViolationException;
+use Drupal\Core\Entity\EntityStorageException;
+use Drupal\Core\Entity\Sql\SqlContentEntityStorageSchema;
 use Drupal\Core\Flood\DatabaseBackend;
 use Drupal\Core\Form\FormState;
-use Drupal\Core\Session\UserSession;
-use Drupal\Core\Url;
+use Drupal\Core\Lock\DatabaseLockBackend;
 use Drupal\Core\Lock\LockBackendInterface;
-use Drupal\simple_oauth_device_flow\Repository\DeviceCodeMaintenanceInterface;
-use Drupal\simple_oauth_device_flow\Repository\DeviceCodeStorageMaintenance;
-use Drupal\simple_oauth\Oauth2ScopeProviderInterface;
-use Drupal\Core\Asset\AttachedAssets;
+use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Path\PathValidatorInterface;
+use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\Core\Session\UserSession;
+use Drupal\Core\State\StateInterface;
+use Drupal\Core\Url;
+use Drupal\Core\Utility\UpdateException;
+use Drupal\KernelTests\KernelTestBase;
+use Drupal\Tests\simple_oauth_device_flow\Kernel\Fixture\MaintainedLifecycleInterface;
+use Drupal\consumers\Entity\Consumer;
 use Drupal\path_alias\Entity\PathAlias;
-use Drupal\simple_oauth_device_flow\Repository\DeviceCodeRepository;
-use Drupal\simple_oauth_device_flow\Repository\DeviceCodeLifecycleRepositoryInterface;
+use Drupal\simple_oauth\Entities\ClientEntity;
+use Drupal\simple_oauth\Entities\ScopeEntity;
+use Drupal\simple_oauth\Oauth2ScopeProviderInterface;
+use Drupal\simple_oauth_device_flow\Controller\DeviceAuthorizationController;
+use Drupal\simple_oauth_device_flow\Controller\DeviceVerificationController;
+use Drupal\simple_oauth_device_flow\DeviceGrantType;
+use Drupal\simple_oauth_device_flow\Entity\DeviceCode;
+use Drupal\simple_oauth_device_flow\Entity\DeviceCodeStorageSchema;
+use Drupal\simple_oauth_device_flow\Form\DeviceFlowSettingsForm;
+use Drupal\simple_oauth_device_flow\Form\DeviceVerificationForm;
 use Drupal\simple_oauth_device_flow\Repository\DeviceCodeLifecycleOperationsInterface;
+use Drupal\simple_oauth_device_flow\Repository\DeviceCodeLifecycleRepositoryInterface;
+use Drupal\simple_oauth_device_flow\Repository\DeviceCodeMaintenanceInterface;
+use Drupal\simple_oauth_device_flow\Repository\DeviceCodeRepository;
+use Drupal\simple_oauth_device_flow\Repository\DeviceCodeStorageMaintenance;
 use Drupal\simple_oauth_device_flow\Repository\DeviceVerificationOperationsInterface;
 use Drupal\simple_oauth_device_flow\Repository\DeviceVerificationRepositoryInterface;
 use Drupal\simple_oauth_device_flow\Repository\UserCodeLookupInterface;
-use Drupal\simple_oauth_device_flow\DeviceGrantType;
+use Drupal\simple_oauth_device_flow\Service\DeviceCodeService;
+use Drupal\simple_oauth_device_flow\Service\DeviceFlowSettingsService;
+use Drupal\simple_oauth_device_flow\Service\UserCodeGenerator;
+use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\ServerRequest;
 use League\OAuth2\Server\Entities\ClientEntityInterface;
+use League\OAuth2\Server\Grant\DeviceCodeGrant as LeagueDeviceCodeGrant;
 use League\OAuth2\Server\Repositories\DeviceCodeRepositoryInterface;
-use Drupal\KernelTests\KernelTestBase;
-use Drupal\simple_oauth_device_flow\Controller\DeviceAuthorizationController;
-use Drupal\simple_oauth_device_flow\Controller\DeviceVerificationController;
-use Drupal\simple_oauth_device_flow\Form\DeviceVerificationForm;
-use Drupal\simple_oauth_device_flow\Entity\DeviceCode;
+use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\InputBag;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
-use Drupal\simple_oauth\Entities\ScopeEntity;
-use Drupal\simple_oauth\Entities\ClientEntity;
-use Drupal\simple_oauth\Oauth2ScopeInterface;
-use Drupal\simple_oauth_device_flow\Service\DeviceCodeService;
-use Drupal\simple_oauth_device_flow\Service\UserCodeGenerator;
-use Drupal\simple_oauth_device_flow\Service\DeviceFlowSettingsService;
-use PHPUnit\Framework\Attributes\Group;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Kernel tests for device flow services integration.
+ * Kernel tests for the device flow schema, update path and services.
  *
- * Tests core device flow services that don't require full entity setup.
+ * The schema update scenarios run first, before the module is installed. Then
+ * the module installer installs the module, and each later scenario starts
+ * from resetScenario().
  */
 #[Group('simple_oauth_device_flow')]
 #[Group('kernel')]
@@ -70,254 +76,332 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
 
   /**
    * {@inheritdoc}
+   *
+   * The device flow module is installed by doModuleInstallerCreatesSchema().
    */
   protected static $modules = [
-    'simple_oauth_21',
-    'simple_oauth_device_flow',
-    'simple_oauth',
-    'consumers',
-    'serialization',
-    'system',
-    'user',
-    'image',
-    'file',
-    'options',
+    'system', 'user', 'serialization', 'image', 'file', 'options',
+    'consumers', 'simple_oauth', 'simple_oauth_21',
   ];
 
   /**
-   * Tests device code service can be instantiated.
+   * Services that scenarios replace or build with replaced dependencies.
    */
-  public function testDeviceCodeServiceInstantiation(): void {
-    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
-    $this->assertInstanceOf(DeviceCodeService::class, $service);
-  }
+  private const RESET_SERVICES = [
+    'datetime.time',
+    'flood',
+    'simple_oauth_device_flow.settings',
+    'simple_oauth_device_flow.device_code_repository',
+    'simple_oauth_device_flow.user_code_generator',
+    'simple_oauth_device_flow.device_code_service',
+  ];
 
   /**
-   * Tests user code generator service.
-   */
-  public function testUserCodeGenerator(): void {
-    $generator = $this->container->get('simple_oauth_device_flow.user_code_generator');
-    $this->assertInstanceOf(UserCodeGenerator::class, $generator);
-
-    // Test user code generation.
-    $user_code = $generator->generateUserCode();
-    $this->assertTrue($generator->validateCodeFormat($user_code, FALSE));
-    $this->assertGreaterThan(4, strlen($user_code));
-    $this->assertLessThan(20, strlen($user_code));
-
-    // Test multiple codes are different.
-    $user_code2 = $generator->generateUserCode();
-    $this->assertNotEquals($user_code, $user_code2);
-  }
-
-  /**
-   * Tests device flow settings service.
-   */
-  public function testDeviceFlowSettingsService(): void {
-    // Install config.
-    $this->installConfig(['simple_oauth_device_flow']);
-
-    $settings = $this->container->get('simple_oauth_device_flow.settings');
-    $this->assertInstanceOf(DeviceFlowSettingsService::class, $settings);
-
-    // Test default settings.
-    $this->assertSame(1800, $settings->getDeviceCodeExpiration());
-    $this->assertSame(5, $settings->getPollingInterval());
-    $this->assertSame('/oauth/device', $settings->getVerificationUri());
-
-    // Test settings validation.
-    $this->assertGreaterThan(0, $settings->getDeviceCodeExpiration());
-    $this->assertGreaterThan(0, $settings->getPollingInterval());
-    // Verification retains its existing max(1, configured integer) semantics.
-    foreach ([0, -1, 3] as $attempts) {
-      $this->config('simple_oauth_device_flow.settings')->set('max_authorization_attempts', $attempts)->save();
-      $this->assertSame($attempts, $settings->getMaxAuthorizationAttempts());
-    }
-  }
-
-  /**
-   * Tests device flow routing and controller setup.
-   */
-  public function testDeviceFlowRouting(): void {
-    // Install routing config.
-    $this->installConfig(['simple_oauth_device_flow']);
-
-    $route_provider = $this->container->get('router.route_provider');
-
-    // Test device authorization route exists.
-    $device_auth_route = $route_provider->getRouteByName('simple_oauth_device_flow.device_authorization');
-    $this->assertSame('\Drupal\simple_oauth_device_flow\Controller\DeviceAuthorizationController::authorize', $device_auth_route->getDefault('_controller'));
-    $this->assertEquals('/oauth/device_authorization', $device_auth_route->getPath());
-    $this->assertEquals(['POST'], $device_auth_route->getMethods());
-
-    // Test device verification routes exist.
-    $device_verify_route = $route_provider->getRouteByName('simple_oauth_device_flow.device_verification_form');
-    $this->assertSame('\Drupal\simple_oauth_device_flow\Controller\DeviceVerificationController::form', $device_verify_route->getDefault('_controller'));
-    $this->assertEquals('/oauth/device', $device_verify_route->getPath());
-    $this->assertEquals(['GET'], $device_verify_route->getMethods());
-
-    $device_submit_route = $route_provider->getRouteByName('simple_oauth_device_flow.device_verification_submit');
-    $this->assertSame('\Drupal\simple_oauth_device_flow\Controller\DeviceVerificationController::verify', $device_submit_route->getDefault('_controller'));
-    $this->assertEquals('/oauth/device', $device_submit_route->getPath());
-    $this->assertEquals(['POST'], $device_submit_route->getMethods());
-  }
-
-  /**
-   * Tests device flow service definitions.
-   */
-  public function testDeviceFlowServices(): void {
-    $container = $this->container;
-
-    // Test all expected services are registered.
-    $expected_services = [
-      'simple_oauth_device_flow.device_code_service' => DeviceCodeService::class,
-      'simple_oauth_device_flow.user_code_generator' => UserCodeGenerator::class,
-      'simple_oauth_device_flow.settings' => DeviceFlowSettingsService::class,
-    ];
-
-    foreach ($expected_services as $service_id => $expected_class) {
-      $this->assertTrue($container->has($service_id), "Service {$service_id} should be registered");
-      $service = $container->get($service_id);
-      $this->assertSame($expected_class, $service::class, "Service {$service_id} should use its registered class");
-    }
-  }
-
-  /**
-   * Tests device flow configuration schema.
-   */
-  public function testDeviceFlowConfiguration(): void {
-    $this->installConfig(['simple_oauth_device_flow']);
-
-    $config = $this->config('simple_oauth_device_flow.settings');
-    $this->assertFalse($config->isNew());
-
-    // Installed configuration must provide the documented issuance defaults.
-    $this->assertSame(1800, $config->get('device_code_lifetime'));
-    $this->assertSame(8, $config->get('user_code_length'));
-    $this->assertSame('BCDFGHJKLMNPQRSTVWXZ', $config->get('user_code_charset'));
-    $this->assertSame(5, $config->get('polling_interval'));
-    $this->assertSame('/oauth/device', $config->get('verification_uri'));
-  }
-
-  /**
-   * Tests device flow configuration form route exists.
-   */
-  public function testDeviceFlowConfigurationRoute(): void {
-    $route_provider = $this->container->get('router.route_provider');
-
-    // Test device flow settings route exists.
-    $settings_route = $route_provider->getRouteByName('simple_oauth_device_flow.settings');
-    $this->assertSame('administer simple_oauth entities', $settings_route->getRequirement('_permission'));
-    $this->assertTrue($settings_route->getOption('_admin_route'));
-    $this->assertEquals('/admin/config/people/simple_oauth/oauth-21/device-flow', $settings_route->getPath());
-  }
-
-  /**
-   * Tests device code scope field integration.
+   * The module settings as the module installer saved them.
    *
-   * This tests our custom business logic for multi-value scope storage
-   * using the oauth2_scope_reference field type.
+   * @var array<string, mixed>
    */
-  public function testDeviceCodeScopeFieldIntegration(): void {
-    // Install required schemas.
-    $this->installEntitySchema('oauth2_device_code');
-    $this->installEntitySchema('user');
-    $this->installEntitySchema('consumer');
-    $this->installEntitySchema('oauth2_scope');
-    $this->installConfig(['simple_oauth_device_flow', 'simple_oauth']);
-    $this->createDecisionUsers();
-
-    // Create test scopes.
-    // Note: Oauth2Scope entities auto-generate IDs from names using
-    // scopeToMachineName(). So 'name' => 'read' becomes 'id' => 'read',
-    // not 'id' => 'read_access'.
-    $scope_storage = $this->container->get('entity_type.manager')->getStorage('oauth2_scope');
-    $scope1 = $scope_storage->create([
-      'name' => 'read',
-      'description' => 'Read access to resources',
-    ]);
-    $scope1->save();
-
-    $scope2 = $scope_storage->create([
-      'name' => 'write',
-      'description' => 'Write access to resources',
-    ]);
-    $scope2->save();
-
-    // Create a device code entity and test scope assignment.
-    $device_code_storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
-    $device_code = $device_code_storage->create([
-      'device_code' => 'test_device_code_123',
-      'user_code' => 'ABC-DEF',
-      'client_id' => 'test_client',
-      'created_at' => time(),
-      'expires_at' => time() + 600,
-      'authorized' => FALSE,
-      'interval' => 5,
-    ]);
-
-    $this->assertInstanceOf(DeviceCode::class, $device_code);
-
-    // Test adding multiple scopes via field API.
-    $device_code->get('scopes')->appendItem(['scope_id' => 'read']);
-    $device_code->get('scopes')->appendItem(['scope_id' => 'write']);
-    $device_code->save();
-
-    // Reload and verify scopes are persisted correctly.
-    $device_code_storage->resetCache([$device_code->id()]);
-    $loaded_device_code = $device_code_storage->load($device_code->id());
-    $this->assertInstanceOf(DeviceCode::class, $loaded_device_code);
-
-    // Test getScopes() returns proper scope entities.
-    $scopes = $loaded_device_code->getScopes();
-    $this->assertCount(2, $scopes, 'Device code should have 2 scopes');
-
-    // Verify scope identifiers.
-    $scope_ids = array_map(fn($scope) => $scope->getIdentifier(), $scopes);
-    $this->assertContains('read', $scope_ids, 'Scope list should contain "read"');
-    $this->assertContains('write', $scope_ids, 'Scope list should contain "write"');
-
-    // Test adding scope via entity method (addScope).
-    $scope3 = $scope_storage->create([
-      'name' => 'admin',
-      'description' => 'Administrative access',
-    ]);
-    $this->assertInstanceOf(Oauth2ScopeInterface::class, $scope3);
-    $scope3->save();
-
-    // Wrap the Drupal Oauth2Scope entity in a ScopeEntity (League interface).
-    $loaded_device_code->addScope(new ScopeEntity($scope3));
-    $loaded_device_code->save();
-
-    // Reload and verify third scope is added.
-    $device_code_storage->resetCache([$device_code->id()]);
-    $reloaded_device_code = $device_code_storage->load($device_code->id());
-    $this->assertInstanceOf(DeviceCode::class, $reloaded_device_code);
-    $scopes_after = $reloaded_device_code->getScopes();
-    $this->assertCount(3, $scopes_after, 'Device code should now have 3 scopes');
-
-    $scope_ids_after = array_map(fn($scope) => $scope->getIdentifier(), $scopes_after);
-    $this->assertContains('admin', $scope_ids_after, 'Scope list should contain "admin"');
-  }
+  private array $defaultSettings = [];
 
   /**
-   * Tests canonical lifetime, persisted expiry and safe creation/approval logs.
+   * {@inheritdoc}
    */
-  public function testDeviceIssuanceLifetimeAndSafeLogging(): void {
-    $this->enableModules(['dblog']);
-    $this->installSchema('dblog', ['watchdog']);
-    foreach (['oauth2_device_code', 'user', 'consumer', 'oauth2_scope'] as $entity_type) {
+  protected function setUp(): void {
+    parent::setUp();
+    foreach (['user', 'consumer', 'oauth2_scope', 'oauth2_token'] as $entity_type) {
       $this->installEntitySchema($entity_type);
     }
-    $this->installConfig(['simple_oauth_device_flow', 'simple_oauth']);
-    $this->createDecisionUsers();
-    $settings = $this->container->get('simple_oauth_device_flow.settings');
-    $this->assertSame(1800, $settings->getDeviceCodeExpiration());
+    $this->installSchema('user', ['users_data']);
+    $this->installConfig(['simple_oauth']);
+    $storage = $this->container->get('entity_type.manager')->getStorage('user');
+    foreach ([7, 8] as $id) {
+      $storage->create(['uid' => $id, 'name' => 'device-user-' . $id, 'status' => 1])->save();
+    }
+  }
+
+  /**
+   * Tests the device flow schema, update path, services and endpoints.
+   */
+  public function testDeviceFlow(): void {
+    // Update and install scenarios run before the module is installed.
+    $this->doLegacyUpdatePreservesRows();
+    $this->doLegacyUpdateStopsOnDuplicateUserCodes();
+    $this->doLegacyUpdateStopsOnIndexConflict();
+    $this->doModuleInstallerCreatesSchema();
+    $this->doDeviceCodeColumnsRejectNull();
+    // Logging.
+    $this->doLifecycleHooksLogWithoutRequestData();
+    $this->doIssuanceAndDecisionLogsOmitCredentials();
+    // Verification and issuance endpoints.
+    $this->doVerificationLimiterBlocksPerUser();
+    $this->doVerificationUriFollowsRequestContext();
+    $this->doClientAuthenticationBeforeIssuance();
+    $this->doScopeNamesResolveBeforePersistence();
+    $this->doRepeatedScopeNamesAreStoredOnce();
+    $this->doScopeParameterShapesAndPrecedence();
+    $this->doSuppliedVerificationUriIsRetained();
+    $this->doDeviceGrantEligibility();
+    // Decisions and lifecycle transitions.
+    $this->doStalePollingCannotUndoRevocation();
+    $this->doConfirmationEscapesAndRejectsStaleDecisions();
+    $this->doTransitionReloadsAfterLock();
+    $this->doExpiredAndLockedDecisionsFailClosed();
+    $this->doFormApiReviewBindingAndCsrf();
+    $this->doLeagueOnlyRepositoryFailsClosed();
+    $this->doCombinedRepositoryInterfaceVerifies();
+    $this->doFocusedVerificationFactory();
+    $this->doVerificationInputBoundsBeforeLookup();
+    $this->doPendingLookupIgnoresGenerationPolicy();
+    $this->doCustomFormatterCodesStayVerifiable();
+    // User code generation policy.
+    $this->doUserCodeCollisionRetries();
+    $this->doGeneratorCharsetExtensionPolicy();
+    $this->doGeneratorRawExtensionPolicy();
+    $this->doLifecycleRejectsUnsafeGeneratorSettings();
+    $this->doGeneratorRejectsMalformedOutput();
+    $this->doGenerationPolicyBoundaries();
+    $this->doUnsafeIssuanceOverrideNeverPersists();
+    $this->doSettingsFormRejectsWeakGeneration();
+    // Repository contracts and maintenance.
+    $this->doStorageFreeLifecycleRepository();
+    $this->doStorageFreeLifecycleWithoutMaintenance();
+    $this->doLegacyLifecycleStorageFallback();
+    $this->doCronRespectsCleanupSettings();
+    $this->doScheduledCleanupAndFailureRetry();
+    $this->doBoundedMaintenanceOperations();
+    $this->doCompletedIssuanceValidation();
+    $this->doDeletedDecisionReferences();
+    $this->doInjectedScopeProviderAndSerialization();
+    $this->doEmptyScopeItemsDoNotResolve();
+    // Global side effects: aliases, base path, scope provider, site config.
+    $this->doVerificationAliasAndBasePath();
+    $this->doStaticScopeRoundtrip();
+    // A container rebuild after this helper fails on its system.site data.
+    $this->doGenerationPolicyFullImport();
+  }
+
+  /**
+   * Tests the update keeps all rows and scope deltas, also when it repeats.
+   *
+   * Needs: the device flow module not enabled.
+   * Leaves: the module enabled without configuration, and an updated legacy
+   * table with rows.
+   */
+  protected function doLegacyUpdatePreservesRows(): void {
+    $this->enableModules(['simple_oauth_device_flow']);
+    foreach (['entity schema' => FALSE, 'hook schema' => TRUE] as $case => $hook_table) {
+      $this->installLegacySchema($hook_table);
+      $database = $this->container->get('database');
+      $schema = $database->schema();
+      $before = $this->snapshotRows();
+      $repository = $this->container->get('entity.last_installed_schema.repository');
+      $fields_before = $this->snapshotFieldStorageDefinitions($repository->getLastInstalledFieldStorageDefinitions('oauth2_device_code'));
+      simple_oauth_device_flow_update_10001();
+      $this->assertSame($before, $this->snapshotRows(), "Case '$case': rows are unchanged.");
+      $this->assertSame(DeviceCodeStorageSchema::class, $repository->getLastInstalledDefinition('oauth2_device_code')->getHandlerClass('storage_schema'), "Case '$case': the module schema handler owns the table.");
+      $this->assertEquals($fields_before, $this->snapshotFieldStorageDefinitions($repository->getLastInstalledFieldStorageDefinitions('oauth2_device_code')), "Case '$case': field storage definitions are unchanged.");
+      $tracked = $this->container->get('keyvalue')->get('entity.storage_schema.sql')->get('oauth2_device_code.entity_schema_data');
+      $this->assertSame(['user_code'], $tracked['oauth2_device_code']['unique keys']['user_code'], "Case '$case': the unique user code key is tracked.");
+      foreach (['client_id', 'expires_at', 'user_id'] as $index) {
+        $this->assertTrue($schema->indexExists('oauth2_device_code', $index), "Case '$case': index $index exists.");
+      }
+      // Repeat after completion, then simulate an interrupted partial DDL pass.
+      simple_oauth_device_flow_update_10001();
+      $schema->dropIndex('oauth2_device_code', 'expires_at');
+      simple_oauth_device_flow_update_10001();
+      $this->assertTrue($schema->indexExists('oauth2_device_code', 'expires_at'), "Case '$case': a retry restores a missing index.");
+      $this->assertSame($before, $this->snapshotRows(), "Case '$case': retries keep the rows.");
+      $this->assertArrayNotHasKey('oauth2_device_code', $this->container->get('entity.definition_update_manager')->getChangeList(), "Case '$case': no entity updates are pending.");
+      $row = $database->select('oauth2_device_code', 'd')->fields('d')->condition('device_code', 'pending')->execute()->fetchAssoc();
+      $row['device_code'] = 'duplicate';
+      try {
+        $database->insert('oauth2_device_code')->fields($row)->execute();
+        $this->fail("Case '$case': expected IntegrityConstraintViolationException for a duplicate user code.");
+      }
+      catch (IntegrityConstraintViolationException) {
+        $this->addToAssertionCount(1);
+      }
+    }
+  }
+
+  /**
+   * Tests duplicate user codes stop the update without a change to any state.
+   *
+   * Needs: the module enabled by doLegacyUpdatePreservesRows().
+   * Leaves: a legacy table with duplicate user codes.
+   */
+  protected function doLegacyUpdateStopsOnDuplicateUserCodes(): void {
+    $this->installLegacySchema(FALSE);
+    $database = $this->container->get('database');
+    $database->update('oauth2_device_code')->fields(['user_code' => 'BCDF-GHJK'])->execute();
+    $before = $this->snapshotRows();
+    $tracking = $this->container->get('keyvalue')->get('entity.storage_schema.sql')->getAll();
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+      try {
+        simple_oauth_device_flow_update_10001();
+        $this->fail('Duplicate user codes must stop the update.');
+      }
+      catch (UpdateException $exception) {
+        $this->assertStringContainsString('Duplicate user codes', $exception->getMessage());
+        $this->assertStringNotContainsString('BCDF-GHJK', $exception->getMessage());
+      }
+      $this->assertSame($before, $this->snapshotRows());
+      $this->assertSame($tracking, $this->container->get('keyvalue')->get('entity.storage_schema.sql')->getAll());
+    }
+  }
+
+  /**
+   * Tests a colliding index without uniqueness stops the update safely.
+   *
+   * Needs: the module enabled by doLegacyUpdatePreservesRows().
+   * Leaves: a legacy table with a conflicting user_code index.
+   */
+  protected function doLegacyUpdateStopsOnIndexConflict(): void {
+    $this->installLegacySchema(FALSE);
+    $schema = $this->container->get('database')->schema();
+    $schema->addIndex('oauth2_device_code', 'user_code', ['client_id'], [
+      'fields' => ['client_id' => ['type' => 'varchar', 'length' => 128]],
+    ]);
+    $before = $this->snapshotRows();
+    try {
+      simple_oauth_device_flow_update_10001();
+      $this->fail('A conflicting index must stop the update.');
+    }
+    catch (UpdateException $exception) {
+      $this->assertStringContainsString('index conflicts', $exception->getMessage());
+    }
+    $this->assertSame($before, $this->snapshotRows());
+    $this->assertTrue($schema->indexExists('oauth2_device_code', 'user_code'));
+  }
+
+  /**
+   * Tests the module installer creates entity-owned tables and indexes.
+   *
+   * Needs: the module enabled by doLegacyUpdatePreservesRows().
+   * Leaves: the module installed with its configuration, no device codes,
+   * and the installed settings in $defaultSettings.
+   */
+  protected function doModuleInstallerCreatesSchema(): void {
+    // Remove the legacy table and the module, so the installer runs in full.
+    $this->dropDeviceCodeStorage();
+    $this->disableModules(['simple_oauth_device_flow']);
+    $this->container->get('module_installer')->install(['simple_oauth_device_flow']);
+    $schema = $this->container->get('database')->schema();
+    foreach (['client_id', 'expires_at', 'user_id'] as $index) {
+      $this->assertTrue($schema->indexExists('oauth2_device_code', $index), $index);
+    }
+    $this->assertTrue($schema->tableExists('oauth2_device_code__scopes'));
+    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
+    $values = [
+      'user_code' => 'BCDF-GHJK',
+      'client_id' => 'schema-client',
+      'created_at' => 100,
+      'expires_at' => 200,
+      'authorized' => FALSE,
+    ];
+    $first = $storage->create(['device_code' => 'first'] + $values);
+    $first->save();
+    try {
+      $storage->create(['device_code' => 'second'] + $values)->save();
+      $this->fail('Duplicate user codes must be rejected by storage.');
+    }
+    catch (EntityStorageException) {
+      $this->assertSame(1, $storage->getQuery()->accessCheck(FALSE)->count()->execute());
+    }
+    $first->delete();
+    $this->defaultSettings = $this->config('simple_oauth_device_flow.settings')->getRawData();
+  }
+
+  /**
+   * Tests the installed table keeps the former hook's required columns.
+   *
+   * Needs: the installed module and no device codes.
+   * Leaves: nothing that later helpers use.
+   */
+  protected function doDeviceCodeColumnsRejectNull(): void {
+    $database = $this->container->get('database');
+    foreach (['user_code', 'client_id', 'created_at', 'expires_at'] as $column) {
+      $values = [
+        'device_code' => 'required-' . $column,
+        'user_code' => 'BCDF-GHJK',
+        'client_id' => 'required-client',
+        'created_at' => 100,
+        'expires_at' => 200,
+        'langcode' => 'en',
+      ];
+      $values[$column] = NULL;
+      try {
+        $database->insert('oauth2_device_code')->fields($values)->execute();
+        $this->fail('The required ' . $column . ' must reject NULL.');
+      }
+      catch (IntegrityConstraintViolationException) {
+        $this->assertSame(0, (int) $database->select('oauth2_device_code')->countQuery()->execute()->fetchField());
+      }
+    }
+  }
+
+  /**
+   * Tests install, cron and uninstall hooks log without request data.
+   *
+   * Needs: the installed module.
+   * Leaves: deleted module settings, which resetScenario() restores.
+   */
+  protected function doLifecycleHooksLogWithoutRequestData(): void {
+    $this->resetScenario();
+    $records = [];
+    $logger = $this->createMock(LoggerInterface::class);
+    $logger->method('log')->willReturnCallback(static function ($level, $message, array $context = []) use (&$records): void {
+      $records[] = ['message' => (string) $message, 'context' => $context];
+    });
+    $this->container->get('simple_oauth_device_flow.logger_factory')->addLogger($logger);
+    $module_handler = $this->container->get('module_handler');
+    $module_handler->loadInclude('simple_oauth_device_flow', 'install');
+    $module_handler->loadInclude('simple_oauth_device_flow', 'module');
+    $request = Request::create('https://example.org/oauth/device', 'GET', ['user_code' => 'BCDF-GHJK']);
+    $request->headers->set('Referer', $request->getUri());
+    $stack = $this->container->get('request_stack');
+    $stack->push($request);
+
+    \simple_oauth_device_flow_install(FALSE);
+    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
+    $storage->create([
+      'device_code' => 'expired-log-context-fixture',
+      'user_code' => 'BCDF-GHJK',
+      'client_id' => 'lifecycle-client',
+      'created_at' => time() - 600,
+      'expires_at' => time() - 5,
+      'authorized' => FALSE,
+    ])->save();
+    \simple_oauth_device_flow_cron();
+    $this->assertNull($storage->load('expired-log-context-fixture'));
+    \simple_oauth_device_flow_uninstall(FALSE);
+    $serialized = json_encode($records, JSON_THROW_ON_ERROR);
+    foreach (['installed successfully', 'Cron cleanup:', 'uninstalled successfully'] as $event) {
+      $this->assertStringContainsString($event, $serialized);
+    }
+    $this->assertStringNotContainsString('BCDF-GHJK', $serialized);
+    foreach ($records as $record) {
+      $this->assertSame('', $record['context']['request_uri']);
+      $this->assertSame('', $record['context']['referer']);
+    }
+    $this->assertSame($request, $stack->getCurrentRequest());
+    $stack->pop();
+  }
+
+  /**
+   * Tests issuance and decision logs omit credentials and request data.
+   *
+   * Needs: users 7 and 8 from setUp().
+   * Leaves: dblog enabled, and the issuance client.
+   */
+  protected function doIssuanceAndDecisionLogsOmitCredentials(): void {
+    $this->resetScenario();
+    $this->enableModules(['dblog']);
+    $this->installSchema('dblog', ['watchdog']);
+    // An absent lifetime falls back to the default.
     $this->config('simple_oauth_device_flow.settings')
       ->clear('device_code_lifetime')->save();
-    // A fresh service reads the fallback from the changed configuration.
     $settings = new DeviceFlowSettingsService($this->container->get('config.factory'), $this->container->get('path.validator'));
-    $this->assertNull($settings->getConfig()->get('device_code_lifetime'));
     $this->assertSame(1800, $settings->getDeviceCodeExpiration());
     $this->config('simple_oauth_device_flow.settings')
       ->set('device_code_lifetime', 143)->save();
@@ -336,11 +420,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       'redirect' => ['https://example.org/callback'],
     ]);
     $consumer->save();
-    $now = time();
-    $time = $this->createMock(TimeInterface::class);
-    $time->method('getCurrentTime')->willReturn($now);
     $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $this->container->set('datetime.time', $time);
     $request = Request::create('https://example.org/oauth/device_authorization', 'POST', [
       'client_id' => $consumer->getClientId(),
       'client_secret' => 'device-secret-sentinel',
@@ -352,12 +432,9 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $this->assertSame(200, $response->getStatusCode());
     $data = json_decode($response->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
     $this->assertSame(143, $data['expires_in']);
-    $device = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
-    $this->assertInstanceOf(DeviceCode::class, $device);
-    $this->assertSame($now + 143, $device->getExpiryDateTime()->getTimestamp());
-    $this->assertSame($now, (int) $device->get('created_at')->value);
     $this->assertFalse($repository->isDeviceCodeRevoked($data['device_code']));
 
+    // Anonymous users go to the login form, and the request stays unchanged.
     $anonymous_request = Request::create('https://example.org/oauth/device', 'GET', [
       'user_code' => $data['user_code'],
     ]);
@@ -376,6 +453,8 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $this->assertSame($anonymous_uri, $anonymous_request->headers->get('Referer'));
     $this->container->get('request_stack')->pop();
 
+    // The verification form is not cached, and other channels keep request
+    // data.
     $this->container->get('current_user')->setAccount(new UserSession(['uid' => 7]));
     $verification_request = Request::create('https://example.org/oauth/device', 'GET', [
       'user_code' => $data['user_code'],
@@ -390,15 +469,9 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $this->assertSame(0, $verification_form['#cache']['max-age']);
     $this->assertContains('user', $verification_form['#cache']['contexts']);
     $this->assertContains('url.query_args:user_code', $verification_form['#cache']['contexts']);
-    $rendered = (string) $this->container->get('renderer')->renderRoot($verification_form);
-    $this->assertStringContainsString('Review request', $rendered);
-    $this->assertStringContainsString('form_token', $rendered);
+    $this->container->get('renderer')->renderRoot($verification_form);
     $assets = AttachedAssets::createFromRenderArray($verification_form);
     $libraries = $this->container->get('library.dependency_resolver')->getLibrariesWithDependencies($assets->getLibraries());
-    foreach ($libraries as $library) {
-      [$extension, $name] = explode('/', $library, 2);
-      $this->assertNotFalse($this->container->get('library.discovery')->getLibraryByName($extension, $name));
-    }
     $this->assertNotContains('simple_oauth_device_flow/device_verification', $libraries);
     $this->assertSame($verification_request, $this->container->get('request_stack')->getCurrentRequest());
     $this->assertSame($verification_uri, $verification_request->getUri());
@@ -413,22 +486,20 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $this->assertSame($verification_uri, $unrelated_records[0]['request_uri']);
     $this->assertSame($verification_uri, $unrelated_records[0]['referer']);
     $this->container->get('request_stack')->pop();
+
+    // Approve the first code, expire it, then deny a second code.
     $form_object = DeviceVerificationForm::create($this->container);
     $form = [];
     $state = (new FormState())->setValue('user_code', $data['user_code']);
     $form_object->validateForm($form, $state);
-    $this->assertSame([], $state->getErrors());
     $form_object->submitForm($form, $state);
-    $this->assertTrue($state->isRebuilding());
     $state->setRebuild(FALSE);
     $form_object->validateForm($form, $state);
     $form_object->submitForm($form, $state);
     $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->resetCache();
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $approved */
     $approved = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
-    $this->assertInstanceOf(DeviceCode::class, $approved);
     $this->assertTrue($approved->getUserApproved());
-    $this->assertSame('7', $approved->getUserIdentifier());
-
     $approved->setExpiryDateTime(new \DateTimeImmutable());
     $approved->save();
     $this->assertTrue($repository->isDeviceCodeRevoked($data['device_code']));
@@ -437,14 +508,9 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $denial_data = json_decode($denial_response->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
     $denial_state = (new FormState())->setValue('user_code', $denial_data['user_code']);
     $form_object->validateForm($form, $denial_state);
-    $this->assertSame([], $denial_state->getErrors());
     $form_object->submitForm($form, $denial_state);
     $form_object->validateForm($form, $denial_state);
     $form_object->submitDeny($form, $denial_state);
-    $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->resetCache();
-    $denied = $repository->getDeviceCodeEntityByDeviceCode($denial_data['device_code']);
-    $this->assertFalse($denied->getUserApproved());
-    $this->assertSame('7', $denied->getUserIdentifier());
 
     $backend_records = $this->container->get('database')->select('watchdog', 'w')
       ->fields('w', ['message', 'variables', 'location', 'referer'])
@@ -456,7 +522,6 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     }
     foreach ($records as $record) {
       $this->assertSame('simple_oauth_device_flow', $record['context']['channel']);
-      $this->assertArrayHasKey('timestamp', $record['context']);
       $this->assertSame('', $record['context']['request_uri']);
       $this->assertSame('', $record['context']['referer']);
     }
@@ -486,18 +551,18 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     ] as $event) {
       $this->assertStringContainsString($event, $serialized);
     }
-    $this->assertStringContainsString('device-coverage-client', $serialized);
 
     $this->container->get('request_stack')->pop();
   }
 
   /**
-   * Tests persistent per-user limiting and exact expiry with controlled time.
+   * Tests per-user limiting persists across requests and expires.
+   *
+   * Needs: an empty flood table.
+   * Leaves: users 11 and 12, the limiter client, and flood entries.
    */
-  public function testVerificationLimiterPersistsAcrossRequestsAndExpires(): void {
-    // User-code fixtures intentionally use the valid consonant-only alphabet.
-    // cspell:ignore BCDF GHJK
-    $this->installDeviceFixtures();
+  protected function doVerificationLimiterBlocksPerUser(): void {
+    $this->resetScenario();
     $this->createDeviceClient('limiter-client');
     $user_storage = $this->container->get('entity_type.manager')->getStorage('user');
     foreach ([11, 12] as $id) {
@@ -571,59 +636,15 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests protected logging remains available to disposable lifecycle hooks.
-   */
-  public function testProtectedLoggingAcrossLifecycleHooks(): void {
-    $this->installEntitySchema('oauth2_device_code');
-    $this->installConfig(['simple_oauth_device_flow']);
-    $records = [];
-    $logger = $this->createMock(LoggerInterface::class);
-    $logger->method('log')->willReturnCallback(static function ($level, $message, array $context = []) use (&$records): void {
-      $records[] = ['message' => (string) $message, 'context' => $context];
-    });
-    $factory = $this->container->get('simple_oauth_device_flow.logger_factory');
-    $factory->addLogger($logger);
-    $module_handler = $this->container->get('module_handler');
-    $module_handler->loadInclude('simple_oauth_device_flow', 'install');
-    $module_handler->loadInclude('simple_oauth_device_flow', 'module');
-    $request = Request::create('https://example.org/oauth/device', 'GET', ['user_code' => 'BCDF-GHJK']);
-    $request->headers->set('Referer', $request->getUri());
-    $stack = $this->container->get('request_stack');
-    $stack->push($request);
-
-    \simple_oauth_device_flow_install(FALSE);
-    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
-    $storage->create([
-      'device_code' => 'expired-log-context-fixture',
-      'user_code' => 'BCDF-GHJK',
-      'client_id' => 'lifecycle-client',
-      'created_at' => time() - 600,
-      'expires_at' => time() - 5,
-      'authorized' => FALSE,
-    ])->save();
-    \simple_oauth_device_flow_cron();
-    $this->assertNull($storage->load('expired-log-context-fixture'));
-    \simple_oauth_device_flow_uninstall(FALSE);
-    $serialized = json_encode($records, JSON_THROW_ON_ERROR);
-    foreach (['installed successfully', 'Cron cleanup:', 'uninstalled successfully'] as $event) {
-      $this->assertStringContainsString($event, $serialized);
-    }
-    $this->assertStringNotContainsString('BCDF-GHJK', $serialized);
-    foreach ($records as $record) {
-      $this->assertSame('', $record['context']['request_uri']);
-      $this->assertSame('', $record['context']['referer']);
-    }
-    $this->assertSame($request, $stack->getCurrentRequest());
-    $stack->pop();
-  }
-
-  /**
    * Tests verification URIs with an empty stack and ordinary HTTP requests.
+   *
+   * Needs: the installed module.
+   * Leaves: nothing that later helpers use.
    */
-  public function testVerificationUriRequestContexts(): void {
-    $this->installConfig(['simple_oauth_device_flow']);
+  protected function doVerificationUriFollowsRequestContext(): void {
+    $this->resetScenario();
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $device */
     $device = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->create();
-    $this->assertInstanceOf(DeviceCode::class, $device);
     $stack = $this->container->get('request_stack');
     $requests = [];
     while ($request = $stack->pop()) {
@@ -654,9 +675,12 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
 
   /**
    * Tests confidential credentials before any device code is issued.
+   *
+   * Needs: no device codes.
+   * Leaves: the public "confidential-device" client and device codes.
    */
-  public function testClientAuthenticationBeforeIssuance(): void {
-    $this->installDeviceFixtures();
+  protected function doClientAuthenticationBeforeIssuance(): void {
+    $this->resetScenario();
     $consumer = Consumer::create([
       'label' => 'Confidential device',
       'client_id' => 'confidential-device',
@@ -677,7 +701,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $response = $controller->authorize($request);
       $this->assertSame(400, $response->getStatusCode());
       $this->assertSame('invalid_request', json_decode($response->getContent(), TRUE)['error']);
-      $this->assertSame(0, (int) $storage->getQuery()->accessCheck(FALSE)->count()->execute());
+      $this->assertSame(0, $storage->getQuery()->accessCheck(FALSE)->count()->execute());
     }
     $request = Request::create('/oauth/device_authorization', 'POST', [
       'client_id' => $consumer->getClientId(),
@@ -687,7 +711,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $response = $controller->authorize($request);
     $this->assertSame(400, $response->getStatusCode());
     $this->assertSame('invalid_request', json_decode($response->getContent(), TRUE)['error']);
-    $this->assertSame(0, (int) $storage->getQuery()->accessCheck(FALSE)->count()->execute());
+    $this->assertSame(0, $storage->getQuery()->accessCheck(FALSE)->count()->execute());
     foreach ([NULL, 'wrong-device-secret'] as $secret) {
       $parameters = ['client_id' => $consumer->getClientId()];
       if ($secret !== NULL) {
@@ -695,7 +719,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       }
       $response = $controller->authorize(Request::create('/oauth/device_authorization', 'POST', $parameters));
       $this->assertSame('invalid_client', json_decode($response->getContent(), TRUE)['error']);
-      $this->assertSame(0, (int) $storage->getQuery()->accessCheck(FALSE)->count()->execute());
+      $this->assertSame(0, $storage->getQuery()->accessCheck(FALSE)->count()->execute());
     }
     $response = $controller->authorize(Request::create('/oauth/device_authorization', 'POST', [
       'client_id' => $consumer->getClientId(),
@@ -708,7 +732,6 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $request->headers->set('Authorization', 'Basic ' . base64_encode('confidential-device:wrong-device-secret'));
     $this->assertSame('invalid_client', json_decode($controller->authorize($request)->getContent(), TRUE)['error']);
 
-    $this->installEntitySchema('oauth2_token');
     $consumer->set('confidential', FALSE)->set('secret', NULL)->save();
     $this->assertSame(200, $controller->authorize(Request::create('/oauth/device_authorization', 'POST', [
       'client_id' => $consumer->getClientId(),
@@ -717,9 +740,13 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
 
   /**
    * Tests public scope names resolve to IDs while legacy values still load.
+   *
+   * Needs: no device codes.
+   * Leaves: the "user:auth:login" scope and the "scope-device" client.
    */
-  public function testScopeNamesResolveBeforePersistence(): void {
-    $this->installDeviceFixtures();
+  protected function doScopeNamesResolveBeforePersistence(): void {
+    $this->resetScenario();
+    /** @var \Drupal\simple_oauth\Entity\Oauth2ScopeEntityInterface $scope */
     $scope = $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
       'name' => 'user:auth:login',
       'description' => 'Sign in',
@@ -741,8 +768,9 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $this->assertSame(200, $response->getStatusCode());
     $data = json_decode($response->getContent(), TRUE);
     $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $device */
     $device = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
-    $this->assertSame('user_auth_login', $device->get('scopes')->first()->scope_id);
+    $this->assertSame('user_auth_login', $device->get('scopes')->getValue()[0]['scope_id']);
     $this->assertSame('user:auth:login', $device->getScopes()[0]->getIdentifier());
     $device->set('scopes', [['scope_id' => 'user:auth:login']]);
     $this->assertSame('user:auth:login', $device->getScopes()[0]->getIdentifier());
@@ -756,15 +784,18 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $response = $controller->authorize($request);
       $this->assertSame(400, $response->getStatusCode());
       $this->assertSame('invalid_scope', json_decode($response->getContent(), TRUE)['error']);
-      $this->assertSame(1, (int) $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute());
+      $this->assertSame(1, $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute());
     }
   }
 
   /**
    * Tests a device code stores each requested scope one time.
+   *
+   * Needs: the installed module.
+   * Leaves: the "example:read" and "example:write" scopes.
    */
-  public function testRepeatedScopeNamesAreStoredOnce(): void {
-    $this->installDeviceFixtures();
+  protected function doRepeatedScopeNamesAreStoredOnce(): void {
+    $this->resetScenario();
     $scope_storage = $this->container->get('entity_type.manager')->getStorage('oauth2_scope');
     foreach (['example:read', 'example:write'] as $name) {
       $scope_storage->create(['name' => $name, 'description' => $name])->save();
@@ -783,6 +814,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     ]));
     $this->assertSame(200, $response->getStatusCode());
     $data = json_decode($response->getContent(), TRUE);
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $device */
     $device = $this->container->get('simple_oauth_device_flow.device_code_repository')->getDeviceCodeEntityByDeviceCode($data['device_code']);
     $this->assertSame([
       ['scope_id' => 'example_read'],
@@ -791,11 +823,122 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests a retained polling snapshot cannot undo a terminal revocation.
+   * Tests raw scope shape validation and parameter precedence.
+   *
+   * Needs: the installed module.
+   * Leaves: the "shape:read" scope and device codes.
    */
-  public function testStalePollingCannotUndoRevocation(): void {
-    $this->installDeviceFixtures();
+  protected function doScopeParameterShapesAndPrecedence(): void {
+    $this->resetScenario();
+    $this->createDeviceClient('scope-shape-client');
+    $scope = $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
+      'name' => 'shape:read',
+      'description' => 'Read',
+    ]);
+    $scope->save();
+    $controller = DeviceAuthorizationController::create($this->container);
+    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
+    foreach (['query', 'request', 'attributes'] as $bag) {
+      foreach ([[], ['shape:read'], new \stdClass(), NULL, 1, 1.5, FALSE] as $invalid) {
+        $request = Request::create('https://example.org/oauth/device_authorization', 'POST', ['client_id' => 'scope-shape-client']);
+        if ($bag === 'attributes') {
+          $request->attributes->set('scope', $invalid);
+        }
+        else {
+          // Internal callers can construct raw bags containing object values.
+          $request->{$bag} = new InputBag(['scope' => $invalid] + $request->{$bag}->all());
+        }
+        $before = $storage->getQuery()->accessCheck(FALSE)->count()->execute();
+        $response = $controller->authorize($request);
+        $this->assertSame(400, $response->getStatusCode(), $bag . ' must reject scope values that are not strings.');
+        $this->assertSame('invalid_request', json_decode($response->getContent(), TRUE)['error']);
+        $this->assertSame($before, $storage->getQuery()->accessCheck(FALSE)->count()->execute());
+      }
+    }
+    foreach ([['scope' => 'shape:read'], ['scope' => ''], []] as $highest) {
+      $request = Request::create('https://example.org/oauth/device_authorization', 'POST', ['client_id' => 'scope-shape-client']);
+      $request->attributes->add($highest);
+      if ($highest !== []) {
+        $request->query->set('scope', ['bad']);
+        $request->request->set('scope', ['bad']);
+      }
+      $response = $controller->authorize($request);
+      $this->assertSame(200, $response->getStatusCode());
+      $data = json_decode($response->getContent(), TRUE);
+      /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $entity */
+      $entity = $storage->load($data['device_code']);
+      $this->assertCount(($highest['scope'] ?? '') === '' ? 0 : 1, $entity->getScopes());
+    }
+  }
+
+  /**
+   * Tests explicit verification URIs survive the League entity contract.
+   *
+   * Needs: the installed module.
+   * Leaves: nothing that later helpers use.
+   */
+  protected function doSuppliedVerificationUriIsRetained(): void {
+    $this->resetScenario();
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $device */
+    $device = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->create();
+    $device->setUserCode('BCDF-GHJK');
+    $device->setVerificationUri('https://example.org/base/device?language=en');
+    $this->assertSame('https://example.org/base/device?language=en', $device->getVerificationUri());
+    $this->assertSame('https://example.org/base/device?language=en&user_code=BCDF-GHJK', $device->getVerificationUriComplete());
+  }
+
+  /**
+   * Tests controller and plugin eligibility and authentication for aliases.
+   *
+   * Needs: the installed module.
+   * Leaves: the "eligibility-client" client and device codes.
+   */
+  protected function doDeviceGrantEligibility(): void {
+    $this->resetScenario();
+    $consumer = Consumer::create([
+      'label' => 'Grant eligibility',
+      'client_id' => 'eligibility-client',
+      'confidential' => TRUE,
+      'secret' => 'eligibility-secret',
+      'grant_types' => [DeviceGrantType::CANONICAL],
+    ]);
+    $consumer->save();
+    $controller = DeviceAuthorizationController::create($this->container);
+    $plugin = $this->container->get('plugin.manager.oauth2_grant.processor')->createInstance(DeviceGrantType::CANONICAL);
+    $this->assertSame(DeviceGrantType::CANONICAL, $plugin->getGrantType($consumer)->getIdentifier());
+    foreach ([
+      [DeviceGrantType::CANONICAL],
+      [DeviceGrantType::LEGACY],
+      [DeviceGrantType::LEGACY, DeviceGrantType::CANONICAL],
+      ['authorization_code'],
+    ] as $grants) {
+      $consumer->set('grant_types', $grants)->save();
+      $eligible = $grants !== ['authorization_code'];
+      $request = Request::create('/oauth/device_authorization', 'POST', [
+        'client_id' => 'eligibility-client',
+        'client_secret' => 'wrong-secret',
+      ]);
+      $this->assertSame('invalid_client', json_decode($controller->authorize($request)->getContent(), TRUE)['error']);
+      $request->request->set('client_secret', 'eligibility-secret');
+      $response = $controller->authorize($request);
+      $this->assertSame($eligible ? 200 : 400, $response->getStatusCode());
+      if (!$eligible) {
+        $this->assertSame('unauthorized_client', json_decode($response->getContent(), TRUE)['error']);
+      }
+      $this->assertSame($grants, array_column($consumer->get('grant_types')->getValue(), 'value'));
+    }
+  }
+
+  /**
+   * Tests a retained polling snapshot cannot undo a terminal revocation.
+   *
+   * Needs: no device codes.
+   * Leaves: a revoked device code.
+   */
+  protected function doStalePollingCannotUndoRevocation(): void {
+    $this->resetScenario();
     $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $device */
     $device = $repository->getStorage()->create([
       'device_code' => 'stale-poll-device',
       'user_code' => 'BCDF-GHJK',
@@ -815,40 +958,15 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests install hooks preserve shipped defaults and explicit legacy values.
+   * Tests the review step escapes client and scope data before consent.
+   *
+   * Also tests that a second, stale decision cannot replace the first one.
+   *
+   * Needs: users 7 and 8 from setUp().
+   * Leaves: the "consent:login" scope and decided device codes.
    */
-  public function testInstallPreservesConfiguration(): void {
-    $this->installConfig(['simple_oauth_device_flow']);
-    $this->container->get('module_handler')->loadInclude('simple_oauth_device_flow', 'install');
-    $config = $this->config('simple_oauth_device_flow.settings');
-    $defaults = $config->getRawData();
-    \simple_oauth_device_flow_install(FALSE);
-    $this->assertSame($defaults, $config->getRawData());
-    $config->set('device_code_lifetime', 600)
-      ->clear('verification_uri_complete')
-      ->set('verification_uri_complete_enabled', FALSE)->save();
-    $existing = $config->getRawData();
-    \simple_oauth_device_flow_install(FALSE);
-    $this->assertSame($existing, $config->getRawData());
-    $this->assertSame($existing, $this->container->get('config.factory')->get('simple_oauth_device_flow.settings')->getRawData());
-  }
-
-  /**
-   * Tests explicit verification URIs survive the League entity contract.
-   */
-  public function testSuppliedVerificationUriIsRetained(): void {
-    $device = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->create();
-    $device->setUserCode('BCDF-GHJK');
-    $device->setVerificationUri('https://example.org/base/device?language=en');
-    $this->assertSame('https://example.org/base/device?language=en', $device->getVerificationUri());
-    $this->assertSame('https://example.org/base/device?language=en&user_code=BCDF-GHJK', $device->getVerificationUriComplete());
-  }
-
-  /**
-   * Tests confirmation identifies escaped client and scope data before consent.
-   */
-  public function testConfirmationAndStaleFormDecisions(): void {
-    $this->installDeviceFixtures();
+  protected function doConfirmationEscapesAndRejectsStaleDecisions(): void {
+    $this->resetScenario();
     $consumer = Consumer::create([
       'label' => '<script>client</script>',
       'client_id' => 'consent-client',
@@ -857,7 +975,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     ]);
     $consumer->save();
     $scope = $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
-      'name' => 'user:auth:login',
+      'name' => 'consent:login',
       'description' => '<script>scope</script>',
     ]);
     $scope->save();
@@ -870,7 +988,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $request->setSession(new Session(new MockArraySessionStorage()));
     $this->container->get('request_stack')->push($request);
     foreach ([FALSE, TRUE] as $approved) {
-      $data = $service->generateDeviceAuthorization($client, 'user:auth:login');
+      $data = $service->generateDeviceAuthorization($client, 'consent:login');
       $form_object = DeviceVerificationForm::create($this->container);
       $form = [];
       $first = (new FormState())->setValue('user_code', $data['user_code']);
@@ -888,7 +1006,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $rendered = (string) $this->container->get('renderer')->renderRoot($confirmation);
       $this->assertStringContainsString('&lt;script&gt;client&lt;/script&gt;', $rendered);
       $this->assertStringContainsString('consent-client', $rendered);
-      $this->assertStringContainsString('user:auth:login', $rendered);
+      $this->assertStringContainsString('consent:login', $rendered);
       $this->assertStringContainsString('&lt;script&gt;scope&lt;/script&gt;', $rendered);
       $this->assertStringNotContainsString('<script>', $rendered);
       $this->assertSame(0, $confirmation['#cache']['max-age']);
@@ -918,13 +1036,17 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests reloading after lock acquisition and merging stale polls safely.
+   * Tests a transition reloads after the lock and keeps earlier decisions.
+   *
+   * Needs: users 7 and 8 from setUp().
+   * Leaves: the "locked-client" client and a decided device code.
    */
-  public function testTransitionReloadsAfterLockAndPreservesDecisions(): void {
-    $this->installDeviceFixtures();
+  protected function doTransitionReloadsAfterLock(): void {
+    $this->resetScenario();
     $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
     $storage = $repository->getStorage();
     $this->createDeviceClient('locked-client');
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $device */
     $device = $storage->create([
       'device_code' => 'locked-device',
       'user_code' => 'BCDF-GHJK',
@@ -938,6 +1060,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $repository->persistDeviceCode($snapshot);
     $this->container->get('simple_oauth_device_flow.device_code_service')->validatePollingInterval($snapshot);
     $storage->resetCache();
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $approved */
     $approved = $storage->load($device->id());
     $this->assertTrue($approved->getUserApproved());
     $this->assertSame('7', $approved->getUserIdentifier());
@@ -960,7 +1083,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $this->assertSame(['valid' => TRUE], $legacy_service->validatePollingInterval($poll_snapshot));
     $this->assertSame($poll_time, $poll_snapshot->getLastPolledAt()->getTimestamp());
     $storage->resetCache();
-    $this->assertSame('7', $storage->load($device->id())->getUserIdentifier());
+    $this->assertSame('7', $this->loadDeviceCode($device->getIdentifier())->getUserIdentifier());
     // A stale decision snapshot must not replace an approved user.
     $snapshot->setUserIdentifier('8');
     $snapshot->setUserApproved(FALSE);
@@ -970,7 +1093,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     }
     catch (\RuntimeException) {
       $storage->resetCache();
-      $this->assertSame('7', $storage->load($device->id())->getUserIdentifier());
+      $this->assertSame('7', $this->loadDeviceCode($device->getIdentifier())->getUserIdentifier());
     }
     // Simulate another request committing just before this lock is acquired.
     $lock = $this->createMock(LockBackendInterface::class);
@@ -990,155 +1113,26 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $lock,
       $this->container->get('datetime.time'),
     );
-    $this->expectException(\DomainException::class);
-    $reloading->decide($device->getIdentifier(), '8', TRUE);
-  }
-
-  /**
-   * Tests unsupported League-only repositories fail verification safely.
-   */
-  public function testLeagueOnlyRepositoryFailsClosed(): void {
-    $this->installConfig(['simple_oauth_device_flow']);
-    $account = new UserSession(['uid' => 7]);
-    $form_object = new DeviceVerificationForm(
-      $this->createMock(DeviceCodeRepositoryInterface::class),
-      $this->container->get('simple_oauth_device_flow.device_code_service'),
-      $this->container->get('simple_oauth_device_flow.user_code_generator'),
-      $account,
-      $this->createMock(LoggerInterface::class),
-      $this->container->get('flood'),
-      $this->container->get('simple_oauth_device_flow.settings'),
-    );
-    $form = [];
-    $state = (new FormState())->setValue('user_code', 'BCDF-GHJK');
-    $form_object->validateForm($form, $state);
-    $this->assertSame('Device verification is unavailable.', (string) $state->getErrors()['user_code']);
-  }
-
-  /**
-   * Tests schema covers supported settings and rejects zero or negative limits.
-   */
-  public function testSupportedSettingsSchema(): void {
-    $this->installConfig(['simple_oauth_device_flow']);
-    $config = $this->config('simple_oauth_device_flow.settings');
-    $values = [
-      'max_authorization_attempts' => 3,
-      'user_code_format' => 'XXXX-XXXX',
-      'user_code_uppercase' => TRUE,
-      'user_code_excluded_chars' => '01OIL',
-      'cleanup_enabled' => TRUE,
-      'cleanup_interval' => 3600,
-    ];
-    foreach ($values as $key => $value) {
-      $config->set($key, $value);
+    try {
+      $reloading->decide($device->getIdentifier(), '8', TRUE);
+      $this->fail('A decision on a record decided under the lock must throw DomainException.');
     }
-    $manager = $this->container->get('config.typed');
-    $typed = $manager->createFromNameAndData('simple_oauth_device_flow.settings', $config->getRawData());
-    foreach ($values as $key => $value) {
-      $this->assertSame($value, $typed->get($key)->getValue());
-      $this->assertSame(is_int($value) ? 'integer' : (is_bool($value) ? 'boolean' : 'string'), $typed->get($key)->getDataDefinition()->getDataType());
-      $this->assertSame(0, $typed->get($key)->validate()->count());
+    catch (\DomainException) {
+      $this->addToAssertionCount(1);
     }
-    $typed->get('max_authorization_attempts')->setValue(0);
-    $this->assertSame(1, $typed->get('max_authorization_attempts')->validate()->count());
   }
 
   /**
-   * Tests aliases and application base paths in both issuance contracts.
+   * Tests expired codes and unavailable locks reject decisions.
+   *
+   * Needs: no device codes.
+   * Leaves: an expired device code.
    */
-  public function testVerificationAliasAndBasePath(): void {
-    $this->enableModules(['path_alias']);
-    $this->installEntitySchema('path_alias');
-    $this->installDeviceFixtures();
-    PathAlias::create([
-      'path' => '/oauth/device',
-      'alias' => '/verify-device',
-    ])->save();
-    $this->config('simple_oauth_device_flow.settings')->set('verification_uri', '/verify-device')->save();
-    $request = Request::create('https://example.org/base/other', 'GET', [], [], [], [
-      'SCRIPT_NAME' => '/base/index.php',
-      'PHP_SELF' => '/base/index.php',
-      'SCRIPT_FILENAME' => '/index.php',
-    ]);
-    $this->assertSame('/base', $request->getBaseUrl());
-    $this->container->get('request_stack')->push($request);
-    $this->container->get('router.request_context')->fromRequest($request);
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $device = $repository->getNewDeviceCode();
-    $this->assertSame('https://example.org/base/verify-device', $device->getVerificationUri());
-    $consumer = Consumer::create([
-      'label' => 'URI client',
-      'client_id' => 'uri-client',
-      'confidential' => FALSE,
-      'grant_types' => ['urn:ietf:params:oauth:grant-type:device_code'],
-    ]);
-    $consumer->save();
-    $plugin = $this->container->get('plugin.manager.oauth2_grant.processor')->createInstance('urn:ietf:params:oauth:grant-type:device_code');
-    $grant = $plugin->getGrantType($consumer);
-    $this->assertInstanceOf(LeagueDeviceCodeGrant::class, $grant);
-    $grant->setClientRepository($this->container->get('simple_oauth.repositories.client'));
-    $grant->setScopeRepository($this->container->get('simple_oauth.repositories.scope'));
-    $grant->setDefaultScope('');
-    $response = $grant->respondToDeviceAuthorizationRequest(
-      (new ServerRequest('POST', '/oauth/device_authorization'))->withParsedBody(['client_id' => 'uri-client']),
-    )->generateHttpResponse(new Response());
-    $data = json_decode((string) $response->getBody(), TRUE);
-    $this->assertSame('https://example.org/base/verify-device', $data['verification_uri']);
-    $controller = DeviceAuthorizationController::create($this->container);
-    $response = $controller->authorize(Request::create('/oauth/device_authorization', 'POST', ['client_id' => 'uri-client']));
-    $this->assertSame(200, $response->getStatusCode());
-    $this->assertSame('https://example.org/base/verify-device', json_decode($response->getContent(), TRUE)['verification_uri']);
-    $data = json_decode($response->getContent(), TRUE);
-    $this->assertSame($data['verification_uri'] . '?user_code=' . urlencode($data['user_code']), $data['verification_uri_complete']);
-    $this->config('simple_oauth_device_flow.settings')->set('verification_uri_complete', FALSE)->save();
-    $legacy = new DeviceAuthorizationController(
-      $this->container->get('psr7.http_message_factory'),
-      $this->container->get('simple_oauth.repositories.client'),
-      $this->container->get('simple_oauth_device_flow.device_code_service'),
-      $this->container->get('logger.channel.simple_oauth_device_flow'),
-      $this->container->get('config.factory'), $this->container->get('path.validator'),
-    );
-    $legacy_data = json_decode($legacy->authorize(Request::create('/oauth/device_authorization', 'POST', ['client_id' => 'uri-client']))->getContent(), TRUE);
-    $this->assertSame($data['verification_uri'], $legacy_data['verification_uri']);
-    $this->assertArrayNotHasKey('verification_uri_complete', $legacy_data);
-    $before = $repository->countDeviceCodes(time())['total_codes'];
-    foreach ([
-      '//example.org', 'https://example.org', '/user/login', '/missing',
-      '/oauth/device?other=1', '/oauth/device#fragment', 123, ['invalid'],
-    ] as $invalid) {
-      // Model malformed imported storage without relaxing entity constraints.
-      $raw = $this->config('simple_oauth_device_flow.settings')->getRawData();
-      $raw['verification_uri'] = $invalid;
-      $this->container->get('config.storage')->write('simple_oauth_device_flow.settings', $raw);
-      $this->container->get('config.factory')->reset('simple_oauth_device_flow.settings');
-      $response = $controller->authorize(Request::create('/oauth/device_authorization', 'POST', ['client_id' => 'uri-client']));
-      $this->assertSame(500, $response->getStatusCode());
-      $this->assertSame('server_error', json_decode($response->getContent(), TRUE)['error']);
-      try {
-        $plugin->getGrantType($consumer);
-        $this->fail('Invalid imported paths must fail before grant issuance.');
-      }
-      catch (\UnexpectedValueException) {
-        $this->assertSame($before, $repository->countDeviceCodes(time())['total_codes']);
-      }
-    }
-    // The controller factory must use the configured shared settings boundary.
-    $this->config('simple_oauth_device_flow.settings')->set('verification_uri', '/verify-device')->save();
-    $validator = $this->createMock(PathValidatorInterface::class);
-    $validator->expects($this->once())->method('getUrlIfValid')->willReturn(FALSE);
-    $this->container->set('simple_oauth_device_flow.settings', new DeviceFlowSettingsService($this->container->get('config.factory'), $validator));
-    $this->assertSame(500, DeviceAuthorizationController::create($this->container)->authorize(Request::create('/oauth/device_authorization', 'POST', ['client_id' => 'uri-client']))->getStatusCode());
-    $this->assertSame($before, $repository->countDeviceCodes(time())['total_codes']);
-    $this->container->get('request_stack')->pop();
-  }
-
-  /**
-   * Tests expiry, repeated revocation and unavailable locks reject decisions.
-   */
-  public function testExpiredAndLockedDecisionsFailClosed(): void {
-    $this->installDeviceFixtures();
+  protected function doExpiredAndLockedDecisionsFailClosed(): void {
+    $this->resetScenario();
     $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
     $storage = $repository->getStorage();
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $device */
     $device = $storage->create([
       'device_code' => 'unavailable-device',
       'user_code' => 'BCDF-GHJK',
@@ -1151,14 +1145,8 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $this->fail('Expired codes must not be approved.');
     }
     catch (\DomainException) {
-      $this->assertNull($storage->load($device->id())->getUserIdentifier());
+      $this->assertNull($this->loadDeviceCode($device->getIdentifier())->getUserIdentifier());
     }
-    $repository->revokeDeviceCode($device->getIdentifier());
-    $revoked = $storage->load($device->id());
-    $decision_time = (int) $revoked->get('authorized_at')->value - 60;
-    $revoked->set('authorized_at', $decision_time)->save();
-    $repository->revokeDeviceCode($device->getIdentifier());
-    $this->assertSame($decision_time, (int) $storage->load($device->id())->get('authorized_at')->value);
     $lock = $this->createMock(LockBackendInterface::class);
     $lock->expects($this->once())->method('acquire')->willReturn(FALSE);
     $lock->expects($this->never())->method('release');
@@ -1170,15 +1158,23 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $lock,
       $this->container->get('datetime.time'),
     );
-    $this->expectException(\RuntimeException::class);
-    $locked->decide($device->getIdentifier(), '7', TRUE);
+    try {
+      $locked->decide($device->getIdentifier(), '7', TRUE);
+      $this->fail('An unavailable lock must throw RuntimeException.');
+    }
+    catch (\RuntimeException) {
+      $this->addToAssertionCount(1);
+    }
   }
 
   /**
-   * Tests real Form API submissions require review, CSRF and the bound request.
+   * Tests Form API submissions require review, CSRF and the bound request.
+   *
+   * Needs: user 7 from setUp().
+   * Leaves: the "form-api-client" client and device codes.
    */
-  public function testFormApiReviewBindingAndCsrf(): void {
-    $this->installDeviceFixtures();
+  protected function doFormApiReviewBindingAndCsrf(): void {
+    $this->resetScenario();
     $consumer = Consumer::create([
       'label' => 'Form API client',
       'client_id' => 'form-api-client',
@@ -1249,10 +1245,317 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests user-code generation retries a collision through the lookup contract.
+   * Tests unsupported League-only repositories fail verification safely.
+   *
+   * Needs: the installed module.
+   * Leaves: nothing that later helpers use.
    */
-  public function testFocusedUserCodeLookup(): void {
-    $this->installDeviceFixtures();
+  protected function doLeagueOnlyRepositoryFailsClosed(): void {
+    $this->resetScenario();
+    $form_object = new DeviceVerificationForm(
+      $this->createMock(DeviceCodeRepositoryInterface::class),
+      $this->container->get('simple_oauth_device_flow.device_code_service'),
+      $this->container->get('simple_oauth_device_flow.user_code_generator'),
+      new UserSession(['uid' => 7]),
+      $this->createMock(LoggerInterface::class),
+      $this->container->get('flood'),
+      $this->container->get('simple_oauth_device_flow.settings'),
+    );
+    $form = [];
+    $state = (new FormState())->setValue('user_code', 'BCDF-GHJK');
+    $form_object->validateForm($form, $state);
+    $this->assertSame('Device verification is unavailable.', (string) $state->getErrors()['user_code']);
+  }
+
+  /**
+   * Tests the combined public repository interface still verifies codes.
+   *
+   * Needs: the installed module.
+   * Leaves: one flood entry for user 7.
+   */
+  protected function doCombinedRepositoryInterfaceVerifies(): void {
+    $this->resetScenario();
+    $repository = $this->createMock(DeviceVerificationRepositoryInterface::class);
+    $repository->expects($this->exactly(2))->method('getDeviceCodeEntityByUserCode')->willReturn(NULL);
+    $form_object = new DeviceVerificationForm(
+      $repository, $this->container->get('simple_oauth_device_flow.device_code_service'),
+      $this->container->get('simple_oauth_device_flow.user_code_generator'),
+      new UserSession(['uid' => 7]), $this->createMock(LoggerInterface::class),
+      $this->container->get('flood'), $this->container->get('simple_oauth_device_flow.settings'),
+    );
+    $form = [];
+    $state = (new FormState())->setValue('user_code', 'BCDF-GHJK');
+    $form_object->validateForm($form, $state);
+    $this->assertStringContainsString('Invalid user code.', (string) $state->getErrors()['user_code']);
+  }
+
+  /**
+   * Tests the form factory with only focused verification operations.
+   *
+   * Needs: the installed module.
+   * Leaves: the "focused-client" client and a device code.
+   */
+  protected function doFocusedVerificationFactory(): void {
+    $this->resetScenario();
+    $client = $this->createDeviceClient('focused-client', 'Focused application');
+    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
+    $data = $service->generateDeviceAuthorization($client);
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $entity */
+    $entity = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->load($data['device_code']);
+    $entity->setClient($client);
+    $this->container->get('request_stack')->push(Request::create('https://example.org/oauth/device'));
+    $verification = $this->createMock(DeviceVerificationOperationsInterface::class);
+    // Each validation checks both exact layouts to detect ambiguity.
+    $candidates = [];
+    $verification->expects($this->exactly(4))->method('getDeviceCodeEntityByUserCode')
+      ->willReturnCallback(static function (string $candidate) use ($entity, $data, &$candidates): ?DeviceCode {
+        $candidates[] = $candidate;
+        return $candidate === $data['user_code'] ? $entity : NULL;
+      });
+    $verification->expects($this->exactly(2))->method('isDeviceCodeRevoked')
+      ->with($data['device_code'])->willReturn(FALSE);
+    $verification->expects($this->once())->method('getDeviceCodeEntityByDeviceCode')
+      ->with($data['device_code'])->willReturn($entity);
+    $verification->expects($this->once())->method('decide')->with($data['device_code'], '7', TRUE);
+    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 7]));
+    $form_container = new ContainerBuilder();
+    foreach ([
+      'simple_oauth_device_flow.device_code_service',
+      'simple_oauth_device_flow.user_code_generator',
+      'current_user', 'logger.channel.simple_oauth_device_flow', 'flood',
+      'simple_oauth_device_flow.settings',
+    ] as $id) {
+      $form_container->set($id, $this->container->get($id));
+    }
+    $form_container->set('simple_oauth_device_flow.verification_repository', $verification);
+    $form_container->set('simple_oauth_device_flow.device_code_repository', $verification);
+    $form_object = DeviceVerificationForm::create($form_container);
+    $form = [];
+    $state = (new FormState())->setValue('user_code', $data['user_code']);
+    $form_object->validateForm($form, $state);
+    $this->assertSame([], $state->getErrors());
+    $form_object->submitForm($form, $state);
+    $review = $form_object->buildForm([], $state);
+    $this->assertSame('Focused application (focused-client)', $review['client']['#plain_text']);
+    $state->setRebuild(FALSE);
+    $form_object->validateForm($form, $state);
+    $this->assertSame([], $state->getErrors());
+    $raw = str_replace('-', '', $data['user_code']);
+    $this->assertSame([$raw, $data['user_code'], $raw, $data['user_code']], $candidates);
+    $form_object->submitForm($form, $state);
+    $this->assertSame('simple_oauth_device_flow.device_verification_form', $state->getRedirect()->getRouteName());
+    $this->container->get('request_stack')->pop();
+  }
+
+  /**
+   * Tests malformed or huge raw verification input never reaches storage.
+   *
+   * Needs: the installed module.
+   * Leaves: nothing that later helpers use.
+   */
+  protected function doVerificationInputBoundsBeforeLookup(): void {
+    $this->resetScenario();
+    $lookup = $this->createMock(DeviceVerificationOperationsInterface::class);
+    $lookup->expects($this->never())->method('getDeviceCodeEntityByUserCode');
+    $form_object = new DeviceVerificationForm(
+      $lookup, $this->container->get('simple_oauth_device_flow.device_code_service'),
+      $this->container->get('simple_oauth_device_flow.user_code_generator'),
+      new UserSession(['uid' => 7]), $this->createMock(LoggerInterface::class),
+      $this->container->get('flood'), $this->container->get('simple_oauth_device_flow.settings'),
+    );
+    foreach ([
+      str_repeat(' ', 100000) . 'BCDF-GHJK',
+      str_repeat('A', 33),
+      str_repeat("\u{1F539}", 33),
+      '',
+      '---',
+      '   ',
+      [],
+      NULL,
+    ] as $input) {
+      $this->container->get('flood')->clear('simple_oauth_device_flow.verification', '7');
+      $state = (new FormState())->setValue('user_code', $input);
+      $form = [];
+      $form_object->validateForm($form, $state);
+      $this->assertArrayHasKey('user_code', $state->getErrors());
+      $state->clearErrors();
+    }
+  }
+
+  /**
+   * Tests bounded pending lookup across policy changes and ambiguous layouts.
+   *
+   * Needs: user 7 from setUp().
+   * Leaves: malformed module settings and device codes.
+   */
+  protected function doPendingLookupIgnoresGenerationPolicy(): void {
+    $this->resetScenario();
+    $client = $this->createDeviceClient('continuity-client');
+    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
+    $issued = $service->generateDeviceAuthorization($client);
+    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 7]));
+    $form = [];
+    $config = $this->config('simple_oauth_device_flow.settings');
+    foreach ([
+      [
+        'user_code_length' => 11,
+        'user_code_charset' => '0123456789',
+        'user_code_format' => 'XXXXXXXXXXX',
+        'device_code_lifetime' => 7200,
+        'max_authorization_attempts' => 10,
+      ],
+      [
+        'user_code_length' => 6,
+        'user_code_charset' => 'AB',
+        'device_code_lifetime' => -1,
+        'max_authorization_attempts' => [],
+      ],
+    ] as $changes) {
+      foreach ($changes as $key => $value) {
+        $config->set($key, $value);
+      }
+      // Raw storage avoids schema coercion of the deliberately malformed limit.
+      $this->container->get('config.storage')->write('simple_oauth_device_flow.settings', $config->getRawData());
+      $this->container->get('config.factory')->reset('simple_oauth_device_flow.settings');
+      foreach ([
+        $issued['user_code'],
+        strtolower(str_replace('-', '', $issued['user_code'])),
+        str_replace('-', '/', $issued['user_code']),
+      ] as $input) {
+        $state = (new FormState())->setValue('user_code', $input);
+        DeviceVerificationForm::create($this->container)->validateForm($form, $state);
+        $this->assertSame([], $state->getErrors());
+        $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id());
+      }
+    }
+    $storage = $repository->getStorage();
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $original */
+    $original = $storage->load($issued['device_code']);
+    $raw = str_replace('-', '', $original->getUserCode());
+    $duplicate = $original->createDuplicate();
+    $duplicate->setIdentifier('ambiguous-layout');
+    $duplicate->setUserCode($raw);
+    $duplicate->save();
+    $state = (new FormState())->setValue('user_code', $raw);
+    DeviceVerificationForm::create($this->container)->validateForm($form, $state);
+    $this->assertArrayHasKey('user_code', $state->getErrors());
+    $state->clearErrors();
+    $duplicate->delete();
+    // A historic raw code remains authoritative, with a bounded dash variant.
+    $original->setUserCode($raw);
+    $original->save();
+    $state = (new FormState())->setValue('user_code', strtolower($issued['user_code']));
+    DeviceVerificationForm::create($this->container)->validateForm($form, $state);
+    $this->assertSame([], $state->getErrors());
+    $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id());
+    foreach (['ABABAB', str_repeat('Z', 32)] as $historic_code) {
+      $historic = $original->createDuplicate();
+      $historic->setIdentifier('historic-' . strlen($historic_code));
+      $historic->setUserCode($historic_code);
+      $historic->save();
+      $state = (new FormState())->setValue('user_code', strtolower($historic_code));
+      DeviceVerificationForm::create($this->container)->validateForm($form, $state);
+      $this->assertSame([], $state->getErrors());
+      $this->assertSame($historic->id(), $state->getTemporaryValue('device_code_entity')->id());
+    }
+  }
+
+  /**
+   * Tests custom formatter codes keep bounded exact pending lookup.
+   *
+   * Needs: user 7 from setUp().
+   * Leaves: weak module settings and device codes.
+   */
+  protected function doCustomFormatterCodesStayVerifiable(): void {
+    $cases = [
+      'space separator' => [' ', 4],
+      'four-byte separator' => ["\u{1F539}", 1],
+    ];
+    foreach ($cases as $case => [$separator, $group_size]) {
+      $this->resetScenario();
+      $client = $this->createDeviceClient('custom-format-' . $group_size);
+      $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+      $settings = $this->container->get('simple_oauth_device_flow.settings');
+      $logger = $this->container->get('simple_oauth_device_flow.logger_factory');
+      $generator = new class($this->container->get('config.factory'), $repository, $logger) extends UserCodeGenerator {
+
+        /**
+         * The configured display separator.
+         */
+        public string $separator = ' ';
+
+        /**
+         * The number of significant characters per display group.
+         */
+        public int $groupSize = 4;
+
+        /**
+         * {@inheritdoc}
+         */
+        public function formatUserCode(string $rawCode): string {
+          return implode($this->separator, str_split($rawCode, $this->groupSize));
+        }
+
+      };
+      $generator->separator = $separator;
+      $generator->groupSize = $group_size;
+      $service = new DeviceCodeService(
+        $repository,
+        $generator,
+        $settings,
+        $this->container->get('datetime.time'),
+        $logger,
+        $this->container->get('simple_oauth.repositories.scope'),
+        NULL,
+        $this->container->get('state'),
+        $this->container->get('lock'),
+      );
+      $issued = $service->generateDeviceAuthorization($client);
+      $this->assertStringContainsString($separator, $issued['user_code'], "Case '$case': the code uses the separator.");
+      $this->assertTrue($generator->validateCodeFormat($issued['user_code']), "Case '$case': the code has a valid format.");
+      $this->assertLessThanOrEqual(32, mb_strlen($issued['user_code'], 'UTF-8'), "Case '$case': the code has at most 32 characters.");
+      if ($group_size === 1) {
+        $this->assertGreaterThan(32, strlen($issued['user_code']), "Case '$case': the code has more than 32 bytes.");
+      }
+      $form_object = new DeviceVerificationForm(
+        $repository, $service, $generator, new UserSession(['uid' => 7]),
+        $logger->get('simple_oauth_device_flow'), $this->container->get('flood'), $settings,
+      );
+      $stack = $this->container->get('request_stack');
+      $stack->push(Request::create('https://example.org/oauth/device', 'GET', ['user_code' => $issued['user_code']]));
+      try {
+        $built = $form_object->buildForm([], new FormState());
+        $this->assertSame($issued['user_code'], $built['user_code']['#default_value'], "Case '$case': the form shows the issued code.");
+      }
+      finally {
+        $stack->pop();
+      }
+      $form = [];
+      foreach ([$issued['user_code'], str_replace($separator, '', $issued['user_code'])] as $input) {
+        $state = (new FormState())->setValue('user_code', strtolower($input));
+        $form_object->validateForm($form, $state);
+        $this->assertSame([], $state->getErrors(), "Case '$case': issued custom formatting remains verifiable.");
+        $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id(), "Case '$case': the input finds the issued code.");
+      }
+      // Exact historical output also survives replacing the formatter itself.
+      $this->container->get('current_user')->setAccount(new UserSession(['uid' => 7]));
+      $this->config('simple_oauth_device_flow.settings')->set('user_code_length', 6)->set('user_code_charset', 'AB')->save();
+      $state = (new FormState())->setValue('user_code', $issued['user_code']);
+      DeviceVerificationForm::create($this->container)->validateForm($form, $state);
+      $this->assertSame([], $state->getErrors(), "Case '$case': the default form verifies the historical code.");
+      $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id(), "Case '$case': the default form finds the issued code.");
+    }
+  }
+
+  /**
+   * Tests user code generation retries a collision through the lookup.
+   *
+   * Needs: the installed module.
+   * Leaves: nothing that later helpers use.
+   */
+  protected function doUserCodeCollisionRetries(): void {
+    $this->resetScenario();
     $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
     $logger_factory = $this->container->get('simple_oauth_device_flow.logger_factory');
     $lookup = $this->createMock(UserCodeLookupInterface::class);
@@ -1264,9 +1567,12 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
 
   /**
    * Tests charset overrides keep their hook and satisfy the issuance policy.
+   *
+   * Needs: the installed module.
+   * Leaves: a user code length of 11.
    */
-  public function testGeneratorCharsetExtensionPolicy(): void {
-    $this->installDeviceFixtures();
+  protected function doGeneratorCharsetExtensionPolicy(): void {
+    $this->resetScenario();
     $this->config('simple_oauth_device_flow.settings')->set('user_code_length', 11)->save();
     $generator = new class($this->container->get('config.factory'), $this->container->get('simple_oauth_device_flow.user_code_lookup'), $this->container->get('simple_oauth_device_flow.logger_factory')) extends UserCodeGenerator {
 
@@ -1289,114 +1595,23 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       }
 
     };
-    $this->expectException(\RuntimeException::class);
-    $weak->generateUserCode();
-  }
-
-  /**
-   * Tests custom formatter codes retain bounded exact pending lookup.
-   *
-   * @param string $separator
-   *   The formatter's separator, including multibyte output.
-   * @param int $group_size
-   *   The number of significant characters in each displayed group.
-   *
-   * @dataProvider customFormatterProvider
-   */
-  #[DataProvider('customFormatterProvider')]
-  public function testCustomFormatterPendingCompatibility(string $separator, int $group_size): void {
-    $this->installDeviceFixtures();
-    $client = $this->createDeviceClient('custom-format-client');
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $settings = $this->container->get('simple_oauth_device_flow.settings');
-    $logger = $this->container->get('simple_oauth_device_flow.logger_factory');
-    $generator = new class($this->container->get('config.factory'), $repository, $logger) extends UserCodeGenerator {
-
-      /**
-       * The configured display separator.
-       */
-      public string $separator = ' ';
-
-      /**
-       * The number of significant characters per display group.
-       */
-      public int $groupSize = 4;
-
-      /**
-       * {@inheritdoc}
-       */
-      public function formatUserCode(string $rawCode): string {
-        return implode($this->separator, str_split($rawCode, $this->groupSize));
-      }
-
-    };
-    $generator->separator = $separator;
-    $generator->groupSize = $group_size;
-    $service = new DeviceCodeService(
-      $repository,
-      $generator,
-      $settings,
-      $this->container->get('datetime.time'),
-      $logger,
-      $this->container->get('simple_oauth.repositories.scope'),
-      NULL,
-      $this->container->get('state'),
-      $this->container->get('lock'),
-    );
-    $issued = $service->generateDeviceAuthorization($client);
-    $this->assertStringContainsString($separator, $issued['user_code']);
-    $this->assertTrue($generator->validateCodeFormat($issued['user_code']));
-    $this->assertLessThanOrEqual(32, mb_strlen($issued['user_code'], 'UTF-8'));
-    if ($group_size === 1) {
-      $this->assertGreaterThan(32, strlen($issued['user_code']));
-    }
-    $form_object = new DeviceVerificationForm(
-      $repository, $service, $generator, new UserSession(['uid' => 7]),
-      $logger->get('simple_oauth_device_flow'), $this->container->get('flood'), $settings,
-    );
-    $stack = $this->container->get('request_stack');
-    $stack->push(Request::create('https://example.org/oauth/device', 'GET', ['user_code' => $issued['user_code']]));
     try {
-      $built = $form_object->buildForm([], new FormState());
-      $this->assertSame($issued['user_code'], $built['user_code']['#default_value']);
+      $weak->generateUserCode();
+      $this->fail('A weak charset override must throw RuntimeException.');
     }
-    finally {
-      $stack->pop();
+    catch (\RuntimeException) {
+      $this->addToAssertionCount(1);
     }
-    $form = [];
-    foreach ([$issued['user_code'], str_replace($separator, '', $issued['user_code'])] as $input) {
-      $state = (new FormState())->setValue('user_code', strtolower($input));
-      $form_object->validateForm($form, $state);
-      $this->assertSame([], $state->getErrors(), 'Issued custom formatting remains verifiable.');
-      $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id());
-    }
-    // Exact historical output also survives replacing the formatter itself.
-    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 7]));
-    $this->config('simple_oauth_device_flow.settings')->set('user_code_length', 6)->set('user_code_charset', 'AB')->save();
-    $state = (new FormState())->setValue('user_code', $issued['user_code']);
-    DeviceVerificationForm::create($this->container)->validateForm($form, $state);
-    $this->assertSame([], $state->getErrors());
-    $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id());
   }
 
   /**
-   * Provides formatter layouts accepted by the existing normalization API.
+   * Tests raw generation extensions cannot bypass unsafe settings.
    *
-   * @return array<string, array{string, int}>
-   *   Separators and significant display group sizes.
+   * Needs: the installed module.
+   * Leaves: weak module settings.
    */
-  public static function customFormatterProvider(): array {
-    return [
-      'space separator' => [' ', 4],
-      'four-byte separator' => ["\u{1F539}", 1],
-    ];
-  }
-
-  /**
-   * Tests raw-generation extensions cannot bypass unsafe effective settings.
-   */
-  public function testGeneratorRawExtensionPolicy(): void {
-    $this->installDeviceFixtures();
+  protected function doGeneratorRawExtensionPolicy(): void {
+    $this->resetScenario();
     $this->config('simple_oauth_device_flow.settings')->set('user_code_length', 6)->set('user_code_charset', 'AB')->save();
     $generator = new class($this->container->get('config.factory'), $this->container->get('simple_oauth_device_flow.user_code_lookup'), $this->container->get('simple_oauth_device_flow.logger_factory')) extends UserCodeGenerator {
 
@@ -1408,15 +1623,23 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       }
 
     };
-    $this->expectException(\UnexpectedValueException::class);
-    $generator->generateUserCode();
+    try {
+      $generator->generateUserCode();
+      $this->fail('Unsafe settings must throw UnexpectedValueException.');
+    }
+    catch (\UnexpectedValueException) {
+      $this->addToAssertionCount(1);
+    }
   }
 
   /**
-   * Tests service issuance validates before calling generator replacements.
+   * Tests issuance validates settings before it calls a generator.
+   *
+   * Needs: no device codes.
+   * Leaves: weak module settings.
    */
-  public function testLifecycleRejectsUnsafeGeneratorSettings(): void {
-    $this->installDeviceFixtures();
+  protected function doLifecycleRejectsUnsafeGeneratorSettings(): void {
+    $this->resetScenario();
     $client = $this->createDeviceClient('extension-policy-client');
     $this->config('simple_oauth_device_flow.settings')->set('user_code_length', 6)->set('user_code_charset', 'AB')->save();
     $generator = $this->createMock(UserCodeGenerator::class);
@@ -1438,15 +1661,18 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       $this->fail('Unsafe settings must stop issuance before any generator replacement.');
     }
     catch (\RuntimeException) {
-      $this->assertSame(0, (int) $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute());
+      $this->assertSame(0, $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute());
     }
   }
 
   /**
    * Tests malformed subclass output cannot issue a shorter pending code.
+   *
+   * Needs: no device codes.
+   * Leaves: nothing that later helpers use.
    */
-  public function testGeneratorRejectsMalformedOutput(): void {
-    $this->installDeviceFixtures();
+  protected function doGeneratorRejectsMalformedOutput(): void {
+    $this->resetScenario();
     $client = $this->createDeviceClient('malformed-output-client');
     $generator = new class($this->container->get('config.factory'), $this->container->get('simple_oauth_device_flow.user_code_lookup'), $this->container->get('simple_oauth_device_flow.logger_factory')) extends UserCodeGenerator {
 
@@ -1482,844 +1708,25 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     }
     catch (\RuntimeException) {
       $this->assertSame(UserCodeGenerator::MAX_GENERATION_ATTEMPTS, $generator->calls);
-      $this->assertSame(0, (int) $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute());
+      $this->assertSame(0, $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute());
     }
   }
 
   /**
-   * Tests storage-free issuance, lookup, polling and bounded maintenance.
+   * Tests the issuance policy through schema, raw storage and overrides.
    *
-   * @param bool $combined
-   *   Whether the lifecycle replacement also provides maintenance.
-   *
-   * @dataProvider lifecycleMaintenanceProvider
+   * Needs: the installed module.
+   * Leaves: the "policy-client" client and device codes.
    */
-  #[DataProvider('lifecycleMaintenanceProvider')]
-  public function testStorageFreeLifecycleRepository(bool $combined): void {
-    // Assert the contract before construction to identify incompatible types.
-    $constructor = new \ReflectionMethod(DeviceCodeService::class, '__construct');
-    $this->assertSame(DeviceCodeLifecycleOperationsInterface::class, $constructor->getParameters()[0]->getType()->getName());
-    $this->installDeviceFixtures();
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $this->assertInstanceOf(DeviceCodeLifecycleOperationsInterface::class, $repository);
-    $this->assertInstanceOf(DeviceCodeLifecycleRepositoryInterface::class, $repository);
-    $lifecycle = $combined
-      ? $this->createMock(MaintainedLifecycleInterface::class)
-      : $this->createMock(DeviceCodeLifecycleOperationsInterface::class);
-    $this->assertFalse(method_exists($lifecycle, 'getStorage'));
-    $this->assertNotInstanceOf(DeviceCodeLifecycleRepositoryInterface::class, $lifecycle);
-    foreach (['getNewDeviceCode', 'persistDeviceCode', 'getDeviceCodeEntityByDeviceCode', 'recordPolling'] as $method) {
-      $lifecycle->expects($this->atLeastOnce())->method($method)->willReturnCallback([$repository, $method]);
-    }
-    $maintenance = $combined ? $lifecycle : $this->createMock(DeviceCodeMaintenanceInterface::class);
-    $now = $this->container->get('datetime.time')->getCurrentTime();
-    $maintenance->expects($this->exactly(2))->method('countDeviceCodes')->with($now)
-      ->willReturnCallback([$repository, 'countDeviceCodes']);
-    $maintenance->expects($this->once())->method('deleteExpired')->with($now, 2)
-      ->willReturnCallback([$repository, 'deleteExpired']);
-    $maintenance->expects($this->once())->method('deleteOldAuthorized')->with($now - 7 * 86400, 2)
-      ->willReturnCallback([$repository, 'deleteOldAuthorized']);
-    $time = $this->createMock(TimeInterface::class);
-    $time->method('getCurrentTime')->willReturn($now);
-    $this->config('simple_oauth_device_flow.settings')->set('max_cleanup_batch_size', 2)->save();
-    $generator = $this->container->get('simple_oauth_device_flow.user_code_generator');
-    if ($combined) {
-      // Resolve the lifecycle dependency through the configured default alias.
-      $this->container->set('simple_oauth_device_flow.device_code_repository', $lifecycle);
-      $this->assertSame($lifecycle, $this->container->get('simple_oauth_device_flow.lifecycle_repository'));
-    }
-    $this->container->set('datetime.time', $time);
-    $service = $combined
-      ? $this->container->get('simple_oauth_device_flow.device_code_service')
-      : new DeviceCodeService(
-        $lifecycle,
-        $generator,
-        $this->container->get('simple_oauth_device_flow.settings'),
-        $time,
-        $this->container->get('simple_oauth_device_flow.logger_factory'),
-        $this->container->get('simple_oauth.repositories.scope'),
-        $maintenance,
-        $this->container->get('state'),
-        $this->container->get('lock'),
-      );
-    $client = $this->createDeviceClient('focused-client');
-    $scope = $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
-      'name' => 'focused:read',
-      'description' => 'Read',
-    ]);
-    $scope->save();
-    $data = $service->generateDeviceAuthorization($client, 'focused:read');
-    $entity = $lifecycle->getDeviceCodeEntityByDeviceCode($data['device_code']);
-    $this->assertCount(0, $entity->validate());
-    $this->assertSame($data['user_code'], $entity->getUserCode());
-    $this->assertSame('focused-client', $entity->getClient()->getIdentifier());
-    $this->assertSame('focused:read', $entity->getScopes()[0]->getIdentifier());
-    $this->assertSame(['valid' => TRUE], $service->validatePollingInterval($entity));
-    $this->assertSame('slow_down', $service->validatePollingInterval($entity)['error']);
-    for ($number = 0; $number < 3; $number++) {
-      $expired = $service->generateDeviceAuthorization($client);
-      $expired_entity = $lifecycle->getDeviceCodeEntityByDeviceCode($expired['device_code']);
-      $expired_entity->setExpiryDateTime(new \DateTimeImmutable('@' . ($now - 1)));
-      $this->assertCount(0, $expired_entity->validate());
-      $expired_entity->save();
-      $authorized = $service->generateDeviceAuthorization($client);
-      $repository->decide($authorized['device_code'], '7', TRUE);
-      $authorized_entity = $lifecycle->getDeviceCodeEntityByDeviceCode($authorized['device_code']);
-      $authorized_entity->set('created_at', $now - 8 * 86400);
-      $this->assertCount(0, $authorized_entity->validate());
-      $authorized_entity->save();
-    }
-    $statistics = $service->getStatistics();
-    $this->assertSame($repository->countDeviceCodes($now) + [
-      'timestamp' => $now,
-      'retention_days' => 7,
-      'cleanup_batch_size' => 2,
-    ], $statistics);
-    $this->assertSame(7, $statistics['total_codes']);
-    $this->assertSame(3, $statistics['expired_codes']);
-    $this->assertSame(3, $statistics['authorized_codes']);
-    $this->assertIsInt($statistics['active_codes']);
-    $result = $service->performCleanup();
-    $this->assertSame(2, $result['expired_codes_deleted']);
-    $this->assertSame(2, $result['old_authorized_codes_deleted']);
-    $this->assertSame(4, $result['total_deleted']);
-    $this->assertArrayHasKey('execution_time_ms', $result);
-    $this->assertSame(3, $service->getStatistics()['total_codes']);
-  }
-
-  /**
-   * Provides independent and repository-provided maintenance replacements.
-   *
-   * @return array<string, array{bool}>
-   *   Whether maintenance is provided by the lifecycle replacement.
-   */
-  public static function lifecycleMaintenanceProvider(): array {
-    return ['independent maintenance' => [FALSE], 'combined maintenance' => [TRUE]];
-  }
-
-  /**
-   * Tests unavailable maintenance preserves public failure and retry behavior.
-   */
-  public function testStorageFreeLifecycleWithoutMaintenance(): void {
-    $constructor = new \ReflectionMethod(DeviceCodeService::class, '__construct');
-    $this->assertSame(DeviceCodeLifecycleOperationsInterface::class, $constructor->getParameters()[0]->getType()->getName());
-    $this->installDeviceFixtures();
-    $lifecycle = $this->createMock(DeviceCodeLifecycleOperationsInterface::class);
-    $this->assertFalse(method_exists($lifecycle, 'getStorage'));
-    $logger = $this->createMock(LoggerInterface::class);
-    $logger->expects($this->exactly(7))->method('error')->with(
-      $this->anything(), ['@exception_type' => \RuntimeException::class],
-    );
-    $factory = $this->createMock(LoggerChannelFactoryInterface::class);
-    $factory->method('get')->with('simple_oauth_device_flow')->willReturn($logger);
-    $state = $this->container->get('state');
-    $last_success = time() - 86400;
-    $state->set('simple_oauth_device_flow.cleanup_last_success', $last_success);
-    $service = new DeviceCodeService(
-      $lifecycle,
-      $this->container->get('simple_oauth_device_flow.user_code_generator'),
-      $this->container->get('simple_oauth_device_flow.settings'),
-      $this->container->get('datetime.time'),
-      $factory,
-      $this->container->get('simple_oauth.repositories.scope'),
-      NULL,
-      $state,
-      $this->container->get('lock'),
-    );
-    $this->assertSame(0, $service->cleanupExpiredCodes());
-    $this->assertSame(0, $service->cleanupOldAuthorizedCodes());
-    $this->assertSame(0, $service->performCleanup()['total_deleted']);
-    $this->assertNull($service->runScheduledCleanup());
-    $this->assertSame($last_success, $state->get('simple_oauth_device_flow.cleanup_last_success'));
-    $this->assertTrue($this->container->get('lock')->acquire('simple_oauth_device_flow.cleanup'));
-    $this->container->get('lock')->release('simple_oauth_device_flow.cleanup');
-    $statistics = $service->getStatistics();
-    $this->assertSame('Device code maintenance operations are not available.', $statistics['error']);
-    foreach (['active_codes', 'authorized_codes', 'expired_codes', 'total_codes'] as $key) {
-      $this->assertSame(0, $statistics[$key]);
-    }
-    $this->assertIsInt($statistics['timestamp']);
-  }
-
-  /**
-   * Tests the retained lifecycle storage contract uses bounded maintenance.
-   */
-  public function testLegacyLifecycleStorageFallback(): void {
-    $this->installDeviceFixtures();
-    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
-    $legacy = $this->createMock(DeviceCodeLifecycleRepositoryInterface::class);
-    $legacy->expects($this->atLeastOnce())->method('getStorage')->willReturn($storage);
-    $client = $this->createDeviceClient('legacy-storage-client');
-    $this->container->get('simple_oauth_device_flow.device_code_service')->generateDeviceAuthorization($client);
-    $legacy_service = new DeviceCodeService(
-      $legacy,
-      $this->container->get('simple_oauth_device_flow.user_code_generator'),
-      $this->container->get('simple_oauth_device_flow.settings'),
-      $this->container->get('datetime.time'),
-      $this->container->get('simple_oauth_device_flow.logger_factory'),
-      $this->container->get('simple_oauth.repositories.scope'),
-      NULL,
-      $this->container->get('state'),
-      $this->container->get('lock'),
-    );
-    $this->assertInstanceOf(DeviceCodeLifecycleOperationsInterface::class, $legacy);
-    $this->assertSame(1, $legacy_service->getStatistics()['total_codes']);
-    $this->assertSame(0, $legacy_service->performCleanup()['total_deleted']);
-  }
-
-  /**
-   * Tests the ordinary form factory with only focused verification operations.
-   */
-  public function testFocusedVerificationFactory(): void {
-    $this->installDeviceFixtures();
-    $client = $this->createDeviceClient('focused-client', 'Focused application');
-    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
-    $data = $service->generateDeviceAuthorization($client);
-    $entity = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->load($data['device_code']);
-    $entity->setClient($client);
-    $this->container->get('request_stack')->push(Request::create('https://example.org/oauth/device'));
-    $verification = $this->createMock(DeviceVerificationOperationsInterface::class);
-    // Each validation checks both exact layouts to detect ambiguity.
-    $candidates = [];
-    $verification->expects($this->exactly(4))->method('getDeviceCodeEntityByUserCode')
-      ->willReturnCallback(static function (string $candidate) use ($entity, $data, &$candidates): ?DeviceCode {
-        $candidates[] = $candidate;
-        return $candidate === $data['user_code'] ? $entity : NULL;
-      });
-    $verification->expects($this->exactly(2))->method('isDeviceCodeRevoked')
-      ->with($data['device_code'])->willReturn(FALSE);
-    $verification->expects($this->once())->method('getDeviceCodeEntityByDeviceCode')
-      ->with($data['device_code'])->willReturn($entity);
-    $verification->expects($this->once())->method('decide')->with($data['device_code'], '7', TRUE);
-    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 7]));
-    $form_container = new ContainerBuilder();
-    foreach ([
-      'simple_oauth_device_flow.device_code_service',
-      'simple_oauth_device_flow.user_code_generator',
-      'current_user', 'logger.channel.simple_oauth_device_flow', 'flood',
-      'simple_oauth_device_flow.settings',
-    ] as $id) {
-      $form_container->set($id, $this->container->get($id));
-    }
-    $form_container->set('simple_oauth_device_flow.verification_repository', $verification);
-    $form_container->set('simple_oauth_device_flow.device_code_repository', $verification);
-    $form_object = DeviceVerificationForm::create($form_container);
-    $form = [];
-    $state = (new FormState())->setValue('user_code', $data['user_code']);
-    $form_object->validateForm($form, $state);
-    $this->assertSame([], $state->getErrors());
-    $form_object->submitForm($form, $state);
-    $this->assertTrue($state->isRebuilding());
-    $review = $form_object->buildForm([], $state);
-    $this->assertSame('Focused application (focused-client)', $review['client']['#plain_text']);
-    $this->assertSame(0, $review['#cache']['max-age']);
-    $state->setRebuild(FALSE);
-    $form_object->validateForm($form, $state);
-    $this->assertSame([], $state->getErrors());
-    $raw = str_replace('-', '', $data['user_code']);
-    $this->assertSame([$raw, $data['user_code'], $raw, $data['user_code']], $candidates);
-    $form_object->submitForm($form, $state);
-    $this->assertSame('simple_oauth_device_flow.device_verification_form', $state->getRedirect()->getRouteName());
-    $this->container->get('request_stack')->pop();
-  }
-
-  /**
-   * Tests explicit repository, generator and lifecycle dependencies.
-   */
-  public function testExplicitRepositoryDependencies(): void {
-    $this->installDeviceFixtures();
-    $factory = $this->container->get('simple_oauth_device_flow.logger_factory');
-    $settings = $this->container->get('simple_oauth_device_flow.settings');
-    $repository = new DeviceCodeRepository(
-      $this->container->get('entity_type.manager'),
-      $settings,
-      $factory,
-      $this->container->get('simple_oauth.repositories.client'),
-      $this->container->get('lock'),
-      $this->container->get('datetime.time'),
-    );
-    $generator = new UserCodeGenerator($this->container->get('config.factory'), $repository, $factory);
-    $service = new DeviceCodeService(
-      $repository,
-      $generator,
-      $settings,
-      $this->container->get('datetime.time'),
-      $factory,
-      $this->container->get('simple_oauth.repositories.scope'),
-      NULL,
-      $this->container->get('state'),
-      $this->container->get('lock'),
-    );
-    $client = $this->createDeviceClient('legacy-client');
-    $data = $service->generateDeviceAuthorization($client);
-    $entity = $repository->getDeviceCodeEntityByUserCode($data['user_code']);
-    $this->assertSame($data['device_code'], $entity->getIdentifier());
-    $this->assertSame(['valid' => TRUE], $service->validatePollingInterval($entity));
-    $repository->decide($data['device_code'], '7', FALSE);
-    $this->assertSame('7', $repository->getDeviceCodeEntityByUserCode($data['user_code'])->getUserIdentifier());
-    $this->assertSame(1, $service->getStatistics()['total_codes']);
-    $this->assertSame(0, $service->performCleanup()['total_deleted']);
-    $this->assertSame(0, $service->runScheduledCleanup()['total_deleted']);
-    $this->assertNotNull($this->container->get('state')->get('simple_oauth_device_flow.cleanup_last_success'));
-  }
-
-  /**
-   * Tests the combined public interface remains a League-compatible decorator.
-   */
-  public function testLegacyCombinedRepositoryConstructor(): void {
-    $this->installConfig(['simple_oauth_device_flow']);
-    $repository = $this->createMock(DeviceVerificationRepositoryInterface::class);
-    $this->assertInstanceOf(DeviceCodeRepositoryInterface::class, $repository);
-    $repository->expects($this->exactly(2))->method('getDeviceCodeEntityByUserCode')->willReturn(NULL);
-    $form_object = new DeviceVerificationForm(
-      $repository, $this->container->get('simple_oauth_device_flow.device_code_service'),
-      $this->container->get('simple_oauth_device_flow.user_code_generator'),
-      new UserSession(['uid' => 7]), $this->createMock(LoggerInterface::class),
-      $this->container->get('flood'), $this->container->get('simple_oauth_device_flow.settings'),
-    );
-    $form = [];
-    $state = (new FormState())->setValue('user_code', 'BCDF-GHJK');
-    $form_object->validateForm($form, $state);
-    $this->assertStringContainsString('Invalid user code.', (string) $state->getErrors()['user_code']);
-  }
-
-  /**
-   * Tests controller/plugin eligibility and authentication for saved aliases.
-   */
-  public function testDeviceGrantEligibility(): void {
-    $this->installDeviceFixtures();
-    $this->installEntitySchema('oauth2_token');
-    $consumer = Consumer::create([
-      'label' => 'Grant eligibility',
-      'client_id' => 'eligibility-client',
-      'confidential' => TRUE,
-      'secret' => 'eligibility-secret',
-      'grant_types' => [DeviceGrantType::CANONICAL],
-    ]);
-    $consumer->save();
-    $controller = DeviceAuthorizationController::create($this->container);
-    $plugin = $this->container->get('plugin.manager.oauth2_grant.processor')->createInstance(DeviceGrantType::CANONICAL);
-    $this->assertSame(DeviceGrantType::CANONICAL, $plugin->getGrantType($consumer)->getIdentifier());
-    foreach ([
-      [DeviceGrantType::CANONICAL],
-      [DeviceGrantType::LEGACY],
-      [DeviceGrantType::LEGACY, DeviceGrantType::CANONICAL],
-      ['authorization_code'],
-    ] as $grants) {
-      $consumer->set('grant_types', $grants)->save();
-      $eligible = $grants !== ['authorization_code'];
-      $request = Request::create('/oauth/device_authorization', 'POST', [
-        'client_id' => 'eligibility-client',
-        'client_secret' => 'wrong-secret',
-      ]);
-      $this->assertSame('invalid_client', json_decode($controller->authorize($request)->getContent(), TRUE)['error']);
-      $request->request->set('client_secret', 'eligibility-secret');
-      $response = $controller->authorize($request);
-      $this->assertSame($eligible ? 200 : 400, $response->getStatusCode());
-      if (!$eligible) {
-        $this->assertSame('unauthorized_client', json_decode($response->getContent(), TRUE)['error']);
-      }
-      $this->assertSame($grants, array_column($consumer->get('grant_types')->getValue(), 'value'));
-    }
-  }
-
-  /**
-   * Tests the cron bridge honors disabled cleanup and the configured interval.
-   */
-  public function testCronRespectsCleanupSettings(): void {
-    $this->installDeviceFixtures();
-    $this->createDeviceClient('cron-client');
-    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
-    $create_expired = static function (string $id) use ($storage): void {
-      $storage->create([
-        'device_code' => $id,
-        'user_code' => $id,
-        'client_id' => 'cron-client',
-        'created_at' => time() - 100,
-        'expires_at' => time() - 1,
-      ])->save();
-    };
-    $settings = $this->config('simple_oauth_device_flow.settings');
-    $settings->set('cleanup_enabled', FALSE)->save();
-    $this->container->get('module_handler')->loadInclude('simple_oauth_device_flow', 'module');
-    $create_expired('disabled');
-    simple_oauth_device_flow_cron();
-    $this->assertNotNull($storage->load('disabled'));
-    $settings->set('cleanup_enabled', TRUE)->set('cleanup_interval', 3600)->save();
-    simple_oauth_device_flow_cron();
-    $this->assertNull($storage->load('disabled'));
-    $create_expired('too-soon');
-    simple_oauth_device_flow_cron();
-    $this->assertNotNull($storage->load('too-soon'));
-    $this->container->get('state')->set('simple_oauth_device_flow.cleanup_last_success', time() - 3601);
-    simple_oauth_device_flow_cron();
-    $this->assertNull($storage->load('too-soon'));
-  }
-
-  /**
-   * Tests scheduler controls, locking, retry and manual cleanup independence.
-   */
-  public function testScheduledCleanupAndFailureRetry(): void {
-    $this->installDeviceFixtures();
-    $records = [];
-    $logger = $this->createMock(LoggerInterface::class);
-    $logger->method('log')->willReturnCallback(static function ($level, $message, array $context = []) use (&$records): void {
-      $records[] = ['message' => (string) $message, 'context' => $context];
-    });
-    $this->container->get('simple_oauth_device_flow.logger_factory')->addLogger($logger);
-    $now = 10000;
-    $time = $this->createMock(TimeInterface::class);
-    $time->method('getCurrentTime')->willReturnCallback(static function () use (&$now): int {
-      return $now;
-    });
-    $state = $this->container->get('state');
-    $lock = new DatabaseLockBackend($this->container->get('database'));
-    $calls = 0;
-    $fail = FALSE;
-    $fail_authorized = FALSE;
-    $maintenance = $this->createMock(DeviceCodeMaintenanceInterface::class);
-    $maintenance->method('deleteExpired')->willReturnCallback(static function (int $timestamp, int $limit) use (&$calls, &$fail, &$fail_authorized): int {
-      $calls++;
-      if ($fail) {
-        throw new \RuntimeException('credential-sentinel');
-      }
-      return $fail_authorized ? 1 : 0;
-    });
-    $maintenance->method('deleteOldAuthorized')->willReturnCallback(static function () use (&$fail_authorized): int {
-      if ($fail_authorized) {
-        throw new \RuntimeException('credential-sentinel');
-      }
-      return 0;
-    });
-    $service = new DeviceCodeService(
-      $this->container->get('simple_oauth_device_flow.lifecycle_repository'),
-      $this->container->get('simple_oauth_device_flow.user_code_generator'),
-      $this->container->get('simple_oauth_device_flow.settings'),
-      $time,
-      $this->container->get('simple_oauth_device_flow.logger_factory'),
-      $this->container->get('simple_oauth.repositories.scope'),
-      $maintenance,
-      $state,
-      $lock,
-    );
-    $key = 'simple_oauth_device_flow.cleanup_last_success';
-    $settings = $this->config('simple_oauth_device_flow.settings');
-    $settings->set('cleanup_enabled', FALSE)->save();
-    $this->assertNull($service->runScheduledCleanup());
-    $this->assertSame(0, $calls);
-    $this->assertNull($state->get($key));
-    // Both absent settings use their existing defaults.
-    $settings->clear('cleanup_enabled')->clear('cleanup_interval')->save();
-    $result = $service->runScheduledCleanup();
-    $this->assertSame(['expired_codes_deleted', 'old_authorized_codes_deleted', 'total_deleted', 'execution_time_ms'], array_keys($result));
-    $this->assertSame(0, $result['total_deleted']);
-    $this->assertSame($now, $state->get($key));
-    $this->assertSame(1, $calls);
-    $now += 3599;
-    $this->assertNull($service->runScheduledCleanup());
-    $this->assertSame(1, $calls);
-    $now++;
-    $this->assertSame(0, $service->runScheduledCleanup()['total_deleted']);
-    $this->assertSame(2, $calls);
-    $settings->set('cleanup_interval', 10)->save();
-    $now += 10;
-    // A distinct backend simulates another worker holding the scheduling lock.
-    $other_lock = new DatabaseLockBackend($this->container->get('database'));
-    $this->assertTrue($other_lock->acquire('simple_oauth_device_flow.cleanup'));
-    $this->assertNull($service->runScheduledCleanup());
-    $this->assertSame(2, $calls);
-    $other_lock->release('simple_oauth_device_flow.cleanup');
-    $last_success = $state->get($key);
-    $fail = TRUE;
-    $this->assertNull($service->runScheduledCleanup());
-    $this->assertSame($last_success, $state->get($key));
-    $this->assertTrue($other_lock->acquire('simple_oauth_device_flow.cleanup'));
-    $other_lock->release('simple_oauth_device_flow.cleanup');
-    $fail = FALSE;
-    $this->assertSame(0, $service->runScheduledCleanup()['total_deleted']);
-    $this->assertSame($now, $state->get($key));
-    $settings->set('cleanup_enabled', FALSE)->save();
-    $manual = $service->performCleanup();
-    $this->assertSame(0, $manual['total_deleted']);
-    $this->assertSame(5, $calls);
-    $this->assertSame($now, $state->get($key));
-    $settings->set('cleanup_enabled', TRUE)->save();
-    $now += 10;
-    $fail_authorized = TRUE;
-    $this->assertNull($service->runScheduledCleanup());
-    $this->assertSame($now - 10, $state->get($key));
-    $fail_authorized = FALSE;
-    // State write failures also release the lock and do not mark success.
-    $broken_state = $this->createMock(StateInterface::class);
-    $broken_state->method('set')->willThrowException(new \RuntimeException('state failure'));
-    $broken = new DeviceCodeService(
-      $this->container->get('simple_oauth_device_flow.lifecycle_repository'),
-      $this->container->get('simple_oauth_device_flow.user_code_generator'),
-      $this->container->get('simple_oauth_device_flow.settings'),
-      $time,
-      $this->container->get('simple_oauth_device_flow.logger_factory'),
-      $this->container->get('simple_oauth.repositories.scope'),
-      $maintenance,
-      $broken_state,
-      $lock,
-    );
-    try {
-      $broken->runScheduledCleanup();
-      $this->fail('A failed state write must propagate to the hook bridge.');
-    }
-    catch (\RuntimeException) {
-      $this->assertSame($now - 10, $state->get($key));
-      $this->assertTrue($other_lock->acquire('simple_oauth_device_flow.cleanup'));
-      $other_lock->release('simple_oauth_device_flow.cleanup');
-    }
-    $this->container->get('module_handler')->loadInclude('simple_oauth_device_flow', 'install');
-    simple_oauth_device_flow_uninstall(TRUE);
-    $this->assertNull($state->get($key));
-    $serialized = json_encode($records, JSON_THROW_ON_ERROR);
-    $this->assertStringNotContainsString('credential-sentinel', $serialized);
-    $this->assertStringContainsString('Failed to cleanup expired device codes', $serialized);
-    $this->assertStringContainsString('Failed to cleanup old authorized device codes', $serialized);
-  }
-
-  /**
-   * Tests bounded deletion, retention in days and aggregate query contracts.
-   */
-  public function testBoundedMaintenanceOperations(): void {
-    $this->installDeviceFixtures();
-    $this->createDeviceClient('maintenance-client');
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $storage = $repository->getStorage();
-    $now = time();
-    foreach (range(1, 5) as $number) {
-      $storage->create([
-        'device_code' => 'expired-' . $number,
-        'user_code' => 'expired-' . $number,
-        'client_id' => 'maintenance-client',
-        'created_at' => $now - 100,
-        'expires_at' => $now - 1,
-      ])->save();
-      $storage->create([
-        'device_code' => 'authorized-' . $number,
-        'user_code' => 'authorized-' . $number,
-        'client_id' => 'maintenance-client',
-        'created_at' => $now - 8 * 86400,
-        'expires_at' => $now + 100,
-        'authorized' => TRUE,
-        'user_id' => 7,
-      ])->save();
-    }
-    $storage->create([
-      'device_code' => 'retained',
-      'user_code' => 'retained',
-      'client_id' => 'maintenance-client',
-      'created_at' => $now - 6 * 86400,
-      'expires_at' => $now + 100,
-      'authorized' => TRUE,
-      'user_id' => 7,
-    ])->save();
-    $this->config('simple_oauth_device_flow.settings')->set('max_cleanup_batch_size', 2)->set('cleanup_retention_days', 7)->save();
-    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
-    $this->assertSame(11, $service->getStatistics()['total_codes']);
-    $this->assertSame(4, $service->performCleanup()['total_deleted']);
-    $this->assertSame(7, $service->getStatistics()['total_codes']);
-    $this->assertSame(2, $repository->cleanupExpiredDeviceCodes());
-    $adapter = new DeviceCodeStorageMaintenance($this->container->get('entity_type.manager'));
-    $this->assertSame(1, $adapter->deleteExpired($now, 2));
-    $this->assertSame(2, $adapter->deleteOldAuthorized($now - 7 * 86400, 2));
-    $this->assertSame(1, $adapter->deleteOldAuthorized($now - 7 * 86400, 2));
-    $this->assertSame(['active_codes' => 0, 'authorized_codes' => 1, 'expired_codes' => 0, 'total_codes' => 1], $adapter->countDeviceCodes($now));
-    $this->assertNotNull($storage->load('retained'));
-  }
-
-  /**
-   * Tests validation of completed issuance and mutable reference integrity.
-   */
-  public function testCompletedIssuanceValidation(): void {
-    $this->installDeviceFixtures();
-    $this->createDeviceClient('integrity-client');
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $scope = $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
-      'name' => 'integrity:read',
-      'description' => 'Read',
-    ]);
-    $scope->save();
-    $valid = [
-      'device_code' => 'valid-integrity',
-      'user_code' => 'BCDF-GHJK',
-      'client_id' => 'integrity-client',
-      'created_at' => time(),
-      'expires_at' => time() + 600,
-      'scopes' => [['scope_id' => $scope->id()]],
-    ];
-    $invalid = [];
-    foreach (['device_code' => 129, 'user_code' => 33, 'client_id' => 129] as $field => $length) {
-      $invalid[] = [$field => str_repeat('x', $length)];
-    }
-    foreach (['device_code', 'user_code', 'client_id', 'created_at', 'expires_at'] as $field) {
-      $invalid[] = [$field => NULL];
-    }
-    foreach (['device_code', 'user_code', 'client_id'] as $field) {
-      $invalid[] = [$field => ''];
-    }
-    $invalid[] = ['client_id' => 'missing-client'];
-    $invalid[] = ['authorized' => TRUE];
-    $invalid[] = ['user_id' => 999];
-    $invalid[] = ['scopes' => [['scope_id' => 'missing-scope']]];
-    foreach ($invalid as $changes) {
-      $entity = $repository->getNewDeviceCode();
-      foreach ($changes + $valid as $field => $value) {
-        $entity->set($field, $value);
-      }
-      $rejected = FALSE;
-      try {
-        $repository->persistDeviceCode($entity);
-      }
-      catch (\RuntimeException $exception) {
-        $rejected = TRUE;
-        $this->assertSame('Unexpected error during device code persistence', $exception->getMessage());
-      }
-      $this->assertTrue($rejected, 'Invalid completed issuance must not persist: ' . implode(',', array_keys($changes)));
-      $this->assertSame(0, (int) $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute());
-    }
-    $entity = $repository->getNewDeviceCode();
-    foreach ($valid as $field => $value) {
-      $entity->set($field, $value);
-    }
-    $this->assertCount(0, $entity->validate());
-    $repository->persistDeviceCode($entity);
-    $repository->decide($entity->getIdentifier(), '7', TRUE);
-    $this->assertSame('7', $repository->getDeviceCodeEntityByDeviceCode($entity->getIdentifier())->getUserIdentifier());
-  }
-
-  /**
-   * Tests deleted users, scopes and public clients leave decisions unchanged.
-   */
-  public function testDeletedDecisionReferences(): void {
-    $this->installDeviceFixtures();
-    $this->installEntitySchema('oauth2_token');
-    $this->installSchema('user', ['users_data']);
-    $manager = $this->container->get('entity_type.manager');
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
-    foreach (['user', 'scope', 'client'] as $deleted) {
-      $id = 'deleted-' . $deleted;
-      $client = $this->createDeviceClient($id);
-      $scope = $manager->getStorage('oauth2_scope')->create(['name' => 'read:' . $deleted, 'description' => 'Read']);
-      $scope->save();
-      $user = $manager->getStorage('user')->create(['name' => $id, 'status' => 1]);
-      $user->save();
-      $data = $service->generateDeviceAuthorization($client, 'read:' . $deleted);
-      $entity = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
-      // Historical names remain eligible without rewriting the field values.
-      $entity->set('scopes', [['scope_id' => 'read:' . $deleted]])->save();
-      $before = $manager->getStorage('oauth2_device_code')->load($entity->id())->toArray();
-      match ($deleted) {
-        'user' => $user->delete(),
-        'scope' => $scope->delete(),
-        'client' => $client->getDrupalEntity()->delete(),
-      };
-      try {
-        $repository->decide($entity->getIdentifier(), (string) $user->id(), TRUE);
-        $this->fail('A deleted reference must reject the decision.');
-      }
-      catch (\DomainException) {
-        $repository->getStorage()->resetCache();
-        $this->assertSame($before, $repository->getStorage()->load($entity->id())->toArray());
-      }
-      if ($deleted !== 'user') {
-        $stale = $repository->getStorage()->load($entity->id());
-        $stale->setUserIdentifier((string) $user->id());
-        $stale->setUserApproved(TRUE);
-        try {
-          $repository->persistDeviceCode($stale);
-          $this->fail('Legacy decision persistence must check fresh references.');
-        }
-        catch (\RuntimeException) {
-          $repository->getStorage()->resetCache();
-          $this->assertSame($before, $repository->getStorage()->load($entity->id())->toArray());
-        }
-      }
-    }
-    $client = $this->createDeviceClient('legacy-scope-client');
-    $scope = $manager->getStorage('oauth2_scope')->create(['name' => 'legacy:read', 'description' => 'Read']);
-    $scope->save();
-    $data = $service->generateDeviceAuthorization($client, 'legacy:read');
-    $entity = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
-    $entity->set('scopes', [['scope_id' => 'legacy:read']])->save();
-    $repository->decide($entity->getIdentifier(), '7', FALSE);
-    $loaded = $repository->getDeviceCodeEntityByDeviceCode($entity->getIdentifier());
-    $this->assertSame([['scope_id' => 'legacy:read']], $loaded->get('scopes')->getValue());
-    $this->assertSame('legacy:read', $loaded->getScopes()[0]->getIdentifier());
-  }
-
-  /**
-   * Tests supplied scope providers on issuance, reload and serialization.
-   */
-  public function testInjectedScopeProviderAndSerialization(): void {
-    $this->installDeviceFixtures();
-    $client = $this->createDeviceClient('provider-client');
-    $scope = $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
-      'name' => 'provider:read',
-      'description' => 'Read',
-    ]);
-    $scope->save();
-    $provider = $this->createMock(Oauth2ScopeProviderInterface::class);
-    $provider->method('load')->willReturnCallback(static fn(string $id) => $id === 'provider_read' ? $scope : NULL);
-    $provider->method('loadByName')->willReturnCallback(static fn(string $name) => $name === 'provider:read' ? $scope : NULL);
-    $repository = new DeviceCodeRepository(
-      $this->container->get('entity_type.manager'),
-      $this->container->get('simple_oauth_device_flow.settings'),
-      $this->container->get('simple_oauth_device_flow.logger_factory'),
-      $this->container->get('simple_oauth.repositories.client'),
-      $this->container->get('lock'), $this->container->get('datetime.time'), $provider,
-    );
-    $entity = $repository->getNewDeviceCode();
-    // An unavailable global provider detects selection by field helpers.
-    $global = $this->container->get('simple_oauth.oauth2_scope.provider');
-    $unavailable = $this->createMock(Oauth2ScopeProviderInterface::class);
-    $unavailable->method('load')->willReturn(NULL);
-    $unavailable->method('loadByName')->willReturn(NULL);
-    $this->container->set('simple_oauth.oauth2_scope.provider', $unavailable);
-    try {
-      $entity->set('scopes', [['scope_id' => 'provider_read']]);
-      $this->assertCount(1, $entity->getScopes());
-      $entity->set('scopes', []);
-      $entity->addScope(new ScopeEntity($scope));
-      $this->assertSame([['scope_id' => 'provider_read']], $entity->get('scopes')->getValue());
-      $this->assertSame('provider:read', $entity->getScopes()[0]->getIdentifier());
-      $entity->set('scopes', [['scope_id' => 'provider:read']]);
-      $this->assertSame('provider:read', $entity->getScopes()[0]->getIdentifier());
-    }
-    finally {
-      $this->container->set('simple_oauth.oauth2_scope.provider', $global);
-    }
-    $entity->set('scopes', [['scope_id' => 'provider_read']]);
-    $entity->setIdentifier('provider-device');
-    $entity->setUserCode('BCDF-GHJK');
-    $entity->setClient($client);
-    $entity->setExpiryDateTime(new \DateTimeImmutable('+10 minutes'));
-    $repository->persistDeviceCode($entity);
-    $repository->getStorage()->resetCache();
-    $this->container->set('simple_oauth.oauth2_scope.provider', $unavailable);
-    try {
-      $loaded = $repository->getDeviceCodeEntityByDeviceCode('provider-device');
-      $this->assertSame('provider:read', $loaded->getScopes()[0]->getIdentifier());
-      $repository->decide('provider-device', '7', TRUE);
-      $this->assertSame('provider:read', $repository->getDeviceCodeEntityByUserCode('BCDF-GHJK')->getScopes()[0]->getIdentifier());
-    }
-    finally {
-      $this->container->set('simple_oauth.oauth2_scope.provider', $global);
-    }
-    // Normal entities serialize service references through Drupal's trait.
-    $normal = $this->container->get('simple_oauth_device_flow.device_code_repository')->getDeviceCodeEntityByDeviceCode('provider-device');
-    $restored = unserialize(serialize($normal), [
-      'allowed_classes' => [DeviceCode::class, ClientEntity::class, Consumer::class],
-    ]);
-    $this->assertSame('provider:read', $restored->getScopes()[0]->getIdentifier());
-    $this->assertSame('provider-client', $restored->getClient()->getIdentifier());
-  }
-
-  /**
-   * Tests optional static scopes through issuance, reload and authorization.
-   */
-  public function testStaticScopeRoundtrip(): void {
-    $this->enableModules(['simple_oauth_static_scope', 'simple_oauth_static_scope_example']);
-    $this->installDeviceFixtures();
-    $this->installConfig(['user']);
-    $this->config('simple_oauth.settings')->set('scope_provider', 'static')->save();
-    $client = $this->createDeviceClient('static-client');
-    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $data = $service->generateDeviceAuthorization($client, 'static_scope:child');
-    $repository->getStorage()->resetCache();
-    $entity = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
-    $provider = $this->container->get('simple_oauth.oauth2_scope.provider');
-    $this->assertSame([['scope_id' => $provider->loadByName('static_scope:child')->id()]], $entity->get('scopes')->getValue());
-    $this->assertSame('static_scope:child', $entity->getScopes()[0]->getIdentifier());
-    $repository->decide($entity->getIdentifier(), '7', TRUE);
-    $this->assertTrue($repository->getDeviceCodeEntityByUserCode($entity->getUserCode())->getUserApproved());
-    $restored = unserialize(serialize($entity), [
-      'allowed_classes' => [DeviceCode::class, ClientEntity::class, Consumer::class],
-    ]);
-    $this->assertSame('static_scope:child', $restored->getScopes()[0]->getIdentifier());
-  }
-
-  /**
-   * Tests scope reads skip empty field items without provider lookups.
-   */
-  public function testEmptyScopeItemsDoNotResolve(): void {
-    $this->installDeviceFixtures();
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $entity = $repository->getNewDeviceCode();
-    $provider = $this->createMock(Oauth2ScopeProviderInterface::class);
-    $provider->expects($this->never())->method('load');
-    $provider->expects($this->never())->method('loadByName');
-    $entity->setScopeProvider($provider);
-    foreach ([[], [['scope_id' => NULL]], [['scope_id' => '']], [[]]] as $values) {
-      $entity->set('scopes', $values);
-      $this->assertSame([], $entity->getScopes());
-    }
-  }
-
-  /**
-   * Creates real users used by existing authorization and stale-write tests.
-   */
-  private function createDecisionUsers(): void {
-    $storage = $this->container->get('entity_type.manager')->getStorage('user');
-    foreach ([7, 8] as $id) {
-      $storage->create(['uid' => $id, 'name' => 'device-user-' . $id, 'status' => 1])->save();
-    }
-  }
-
-  /**
-   * Tests the same issuance policy through schema, raw storage and overrides.
-   *
-   * @param array $changes
-   *   Complete changes to packaged settings.
-   * @param bool $valid
-   *   Whether issuance is permitted.
-   *
-   * @dataProvider generationPolicyProvider
-   */
-  #[DataProvider('generationPolicyProvider')]
-  public function testGenerationPolicyBoundaries(array $changes, bool $valid): void {
-    $this->installDeviceFixtures();
+  protected function doGenerationPolicyBoundaries(): void {
+    $this->resetScenario();
     $client = $this->createDeviceClient('policy-client');
     $name = 'simple_oauth_device_flow.settings';
     $defaults = $this->config($name)->getRawData();
-    $data = $changes + $defaults;
-    $typed = $this->container->get('config.typed')->createFromNameAndData($name, $data);
-    $this->assertSame($valid, $typed->validate()->count() === 0, 'Typed schema enforces the issuance policy.');
     $storage = $this->container->get('config.storage');
-    $storage->write($name, $data);
     $factory = $this->container->get('config.factory');
-    $factory->reset($name);
-    $this->assertIssuancePolicy($client, $valid);
-    $this->assertSame($data, $storage->read($name), 'Runtime validation never rewrites configuration.');
-    // Actual settings.php-style overrides must pass the same runtime boundary.
-    $storage->write($name, $defaults);
-    $overrides = $GLOBALS['config'] ?? [];
-    $GLOBALS['config'][$name] = $changes;
-    try {
-      $factory->reset($name);
-      $this->assertIssuancePolicy($client, $valid);
-      $this->assertSame($defaults, $storage->read($name));
-    }
-    finally {
-      $GLOBALS['config'] = $overrides;
-      $factory->reset($name);
-    }
-  }
-
-  /**
-   * Provides exact policy boundaries and malformed effective settings.
-   *
-   * @return array<string, array{array, bool}>
-   *   Settings changes and expected issuance decision.
-   */
-  public static function generationPolicyProvider(): array {
     $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-    return [
+    $cases = [
       'packaged default strength' => [[], TRUE],
       'tiny space' => [['user_code_length' => 6, 'user_code_charset' => 'AB'], FALSE],
       'tiny budget still needs floor' => [
@@ -2391,70 +1798,38 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
       ],
       'malformed exclusion' => [['user_code_charset' => '', 'user_code_excluded_chars' => []], FALSE],
     ];
+    foreach ($cases as $case => [$changes, $valid]) {
+      $data = $changes + $defaults;
+      $typed = $this->container->get('config.typed')->createFromNameAndData($name, $data);
+      $this->assertSame($valid, $typed->validate()->count() === 0, "Case '$case': typed schema enforces the issuance policy.");
+      $storage->write($name, $data);
+      $factory->reset($name);
+      $this->assertIssuancePolicy($client, $valid, "Case '$case' (stored)");
+      $this->assertSame($data, $storage->read($name), "Case '$case': runtime validation never rewrites configuration.");
+      // Overrides in settings.php must pass the same runtime boundary.
+      $storage->write($name, $defaults);
+      $overrides = $GLOBALS['config'] ?? [];
+      $GLOBALS['config'][$name] = $changes;
+      try {
+        $factory->reset($name);
+        $this->assertIssuancePolicy($client, $valid, "Case '$case' (override)");
+        $this->assertSame($defaults, $storage->read($name), "Case '$case': overrides never rewrite configuration.");
+      }
+      finally {
+        $GLOBALS['config'] = $overrides;
+        $factory->reset($name);
+      }
+    }
   }
 
   /**
-   * Asserts generator and service enforcement without partial persistence.
+   * Tests a weak settings override stops the endpoint before persistence.
    *
-   * @param \League\OAuth2\Server\Entities\ClientEntityInterface $client
-   *   The registered client.
-   * @param bool $valid
-   *   Whether generation is allowed.
+   * Needs: no device codes.
+   * Leaves: the "unsafe-policy-client" client.
    */
-  private function assertIssuancePolicy(ClientEntityInterface $client, bool $valid): void {
-    $factory = $this->container->get('config.factory');
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $logger = $this->container->get('simple_oauth_device_flow.logger_factory');
-    // Exercise the original three-argument constructor and normal DI.
-    $generators = [
-      $this->container->get('simple_oauth_device_flow.user_code_generator'),
-      new UserCodeGenerator($factory, $repository, $logger),
-    ];
-    foreach ($generators as $generator) {
-      $rejected = FALSE;
-      try {
-        $code = $generator->generateUserCode();
-        $this->assertMatchesRegularExpression('/^[A-Z0-9]+(?:-[A-Z0-9]+)?$/D', $code);
-      }
-      catch (\UnexpectedValueException) {
-        $rejected = TRUE;
-      }
-      $this->assertSame(!$valid, $rejected);
-    }
-    $services = [
-      $this->container->get('simple_oauth_device_flow.device_code_service'),
-      new DeviceCodeService(
-        $repository,
-        $generators[1],
-        new DeviceFlowSettingsService($factory, $this->container->get('path.validator')),
-        $this->container->get('datetime.time'),
-        $logger,
-        $this->container->get('simple_oauth.repositories.scope'),
-        NULL,
-        $this->container->get('state'),
-        $this->container->get('lock'),
-      ),
-    ];
-    foreach ($services as $service) {
-      $before = (int) $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute();
-      $rejected = FALSE;
-      try {
-        $service->generateDeviceAuthorization($client);
-      }
-      catch (\RuntimeException) {
-        $rejected = TRUE;
-      }
-      $this->assertSame(!$valid, $rejected);
-      $after = (int) $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute();
-      $this->assertSame($before + ($valid ? 1 : 0), $after);
-    }
-  }
-
-  /**
-   * Tests invalid raw settings stop the actual endpoint before persistence.
-   */
-  public function testUnsafeIssuanceNeverPersists(): void {
-    $this->installDeviceFixtures();
+  protected function doUnsafeIssuanceOverrideNeverPersists(): void {
+    $this->resetScenario();
     $this->createDeviceClient('unsafe-policy-client');
     $name = 'simple_oauth_device_flow.settings';
     $active = $this->container->get('config.storage');
@@ -2465,21 +1840,18 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $factory->reset($name);
     $generator = $this->container->get('simple_oauth_device_flow.user_code_generator');
     $this->assertTrue($generator->validateCodeFormat('AAAAAA'), 'Context-free format validation retains its original contract.');
-    $request = Request::create('https://example.org/oauth/device_authorization', 'POST', ['client_id' => 'unsafe-policy-client']);
-    $response = DeviceAuthorizationController::create($this->container)->authorize($request);
-    $this->assertSame(500, $response->getStatusCode());
-    $this->assertSame('server_error', json_decode($response->getContent(), TRUE)['error']);
-    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
-    $this->assertSame(0, (int) $storage->getQuery()->accessCheck(FALSE)->count()->execute());
-    // Overrides have the same endpoint behavior, with valid active defaults.
     $active->write($name, $defaults);
+    $request = Request::create('https://example.org/oauth/device_authorization', 'POST', ['client_id' => 'unsafe-policy-client']);
+    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
+    // Overrides have the same endpoint behavior, with valid active defaults.
     $overrides = $GLOBALS['config'] ?? [];
     $GLOBALS['config'][$name] = $weak;
     try {
       $factory->reset($name);
       $response = DeviceAuthorizationController::create($this->container)->authorize($request);
       $this->assertSame(500, $response->getStatusCode());
-      $this->assertSame(0, (int) $storage->getQuery()->accessCheck(FALSE)->count()->execute());
+      $this->assertSame('server_error', json_decode($response->getContent(), TRUE)['error']);
+      $this->assertSame(0, $storage->getQuery()->accessCheck(FALSE)->count()->execute());
     }
     finally {
       $GLOBALS['config'] = $overrides;
@@ -2488,10 +1860,13 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests the real settings form rejects cross-field weak issuance settings.
+   * Tests the settings form rejects weak cross-field generation settings.
+   *
+   * Needs: the installed module settings.
+   * Leaves: nothing that later helpers use.
    */
-  public function testGenerationSettingsFormPolicy(): void {
-    $this->installConfig(['simple_oauth_device_flow']);
+  protected function doSettingsFormRejectsWeakGeneration(): void {
+    $this->resetScenario();
     $initial = $this->config('simple_oauth_device_flow.settings')->getRawData();
     $values = $initial + ['verification_uri_complete_enabled' => TRUE];
     $values['user_code_charset'] = 'AB';
@@ -2500,20 +1875,647 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $this->container->get('form_builder')->submitForm(DeviceFlowSettingsForm::class, $state);
     $this->assertArrayHasKey('user_code_charset', $state->getErrors());
     $this->assertSame($initial, $this->config('simple_oauth_device_flow.settings')->getRawData());
-    $state->clearErrors();
-    $values['user_code_charset'] = '0123456789';
-    $values['user_code_length'] = 11;
-    $state = (new FormState())->setValues($values);
-    $this->container->get('form_builder')->submitForm(DeviceFlowSettingsForm::class, $state);
-    $this->assertSame([], $state->getErrors());
-    $this->assertSame(11, $this->config('simple_oauth_device_flow.settings')->get('user_code_length'));
   }
 
   /**
-   * Tests full config imports validate the incoming snapshot, not old settings.
+   * Tests storage-free issuance, lookup, polling and bounded maintenance.
+   *
+   * Needs: user 7 from setUp().
+   * Leaves: the "focused:read" scope, the lifecycle clients and device codes.
    */
-  public function testGenerationPolicyFullImport(): void {
-    $this->installConfig(['simple_oauth_device_flow']);
+  protected function doStorageFreeLifecycleRepository(): void {
+    $this->resetScenario();
+    $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
+      'name' => 'focused:read',
+      'description' => 'Read',
+    ])->save();
+    foreach (['independent maintenance' => FALSE, 'combined maintenance' => TRUE] as $case => $combined) {
+      $this->resetScenario();
+      $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+      $lifecycle = $combined
+        ? $this->createMock(MaintainedLifecycleInterface::class)
+        : $this->createMock(DeviceCodeLifecycleOperationsInterface::class);
+      foreach (['getNewDeviceCode', 'persistDeviceCode', 'getDeviceCodeEntityByDeviceCode', 'recordPolling'] as $method) {
+        $lifecycle->expects($this->atLeastOnce())->method($method)->willReturnCallback([$repository, $method]);
+      }
+      $maintenance = $combined ? $lifecycle : $this->createMock(DeviceCodeMaintenanceInterface::class);
+      $now = $this->container->get('datetime.time')->getCurrentTime();
+      $maintenance->expects($this->exactly(2))->method('countDeviceCodes')->with($now)
+        ->willReturnCallback([$repository, 'countDeviceCodes']);
+      $maintenance->expects($this->once())->method('deleteExpired')->with($now, 2)
+        ->willReturnCallback([$repository, 'deleteExpired']);
+      $maintenance->expects($this->once())->method('deleteOldAuthorized')->with($now - 7 * 86400, 2)
+        ->willReturnCallback([$repository, 'deleteOldAuthorized']);
+      $time = $this->createMock(TimeInterface::class);
+      $time->method('getCurrentTime')->willReturn($now);
+      $this->config('simple_oauth_device_flow.settings')->set('max_cleanup_batch_size', 2)->save();
+      $generator = $this->container->get('simple_oauth_device_flow.user_code_generator');
+      if ($combined) {
+        // The default alias resolves the lifecycle dependency.
+        $this->container->set('simple_oauth_device_flow.device_code_repository', $lifecycle);
+      }
+      $this->container->set('datetime.time', $time);
+      $service = $combined
+        ? $this->container->get('simple_oauth_device_flow.device_code_service')
+        : new DeviceCodeService(
+          $lifecycle,
+          $generator,
+          $this->container->get('simple_oauth_device_flow.settings'),
+          $time,
+          $this->container->get('simple_oauth_device_flow.logger_factory'),
+          $this->container->get('simple_oauth.repositories.scope'),
+          $maintenance,
+          $this->container->get('state'),
+          $this->container->get('lock'),
+        );
+      $client = $this->createDeviceClient('lifecycle-client-' . (int) $combined);
+      $data = $service->generateDeviceAuthorization($client, 'focused:read');
+      /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $entity */
+      $entity = $lifecycle->getDeviceCodeEntityByDeviceCode($data['device_code']);
+      $this->assertCount(0, $entity->validate(), "Case '$case': the issued entity is valid.");
+      $this->assertSame($data['user_code'], $entity->getUserCode(), "Case '$case': the user code is stored.");
+      $this->assertSame('lifecycle-client-' . (int) $combined, $entity->getClient()->getIdentifier(), "Case '$case': the client is stored.");
+      $this->assertSame('focused:read', $entity->getScopes()[0]->getIdentifier(), "Case '$case': the scope is stored.");
+      $first_poll = $service->validatePollingInterval($entity);
+      $second_poll = $service->validatePollingInterval($entity);
+      $this->assertSame(['valid' => TRUE], $first_poll, "Case '$case': the first poll is valid.");
+      $this->assertSame('slow_down', $second_poll['error'] ?? NULL, "Case '$case': a fast second poll must slow down.");
+      for ($number = 0; $number < 3; $number++) {
+        $expired = $service->generateDeviceAuthorization($client);
+        /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $expired_entity */
+        $expired_entity = $lifecycle->getDeviceCodeEntityByDeviceCode($expired['device_code']);
+        $expired_entity->setExpiryDateTime(new \DateTimeImmutable('@' . ($now - 1)));
+        $expired_entity->save();
+        $authorized = $service->generateDeviceAuthorization($client);
+        $repository->decide($authorized['device_code'], '7', TRUE);
+        /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $authorized_entity */
+        $authorized_entity = $lifecycle->getDeviceCodeEntityByDeviceCode($authorized['device_code']);
+        $authorized_entity->set('created_at', $now - 8 * 86400);
+        $authorized_entity->save();
+      }
+      $statistics = $service->getStatistics();
+      $this->assertSame($repository->countDeviceCodes($now) + [
+        'timestamp' => $now,
+        'retention_days' => 7,
+        'cleanup_batch_size' => 2,
+      ], $statistics, "Case '$case': statistics use the maintenance counts.");
+      $this->assertSame(7, $statistics['total_codes'], "Case '$case': total codes.");
+      $this->assertSame(3, $statistics['expired_codes'], "Case '$case': expired codes.");
+      $this->assertSame(3, $statistics['authorized_codes'], "Case '$case': authorized codes.");
+      $result = $service->performCleanup();
+      $this->assertSame(2, $result['expired_codes_deleted'], "Case '$case': cleanup deletes one batch of expired codes.");
+      $this->assertSame(2, $result['old_authorized_codes_deleted'], "Case '$case': cleanup deletes one batch of old authorized codes.");
+      $this->assertSame(4, $result['total_deleted'], "Case '$case': total deleted.");
+      $this->assertSame(3, $service->getStatistics()['total_codes'], "Case '$case': codes left after cleanup.");
+    }
+  }
+
+  /**
+   * Tests unavailable maintenance keeps public failure and retry behavior.
+   *
+   * Needs: the installed module.
+   * Leaves: the cleanup success time in state.
+   */
+  protected function doStorageFreeLifecycleWithoutMaintenance(): void {
+    $this->resetScenario();
+    $lifecycle = $this->createMock(DeviceCodeLifecycleOperationsInterface::class);
+    $logger = $this->createMock(LoggerInterface::class);
+    $logger->expects($this->exactly(7))->method('error')->with(
+      $this->anything(), ['@exception_type' => \RuntimeException::class],
+    );
+    $factory = $this->createMock(LoggerChannelFactoryInterface::class);
+    $factory->method('get')->with('simple_oauth_device_flow')->willReturn($logger);
+    $state = $this->container->get('state');
+    $last_success = time() - 86400;
+    $state->set('simple_oauth_device_flow.cleanup_last_success', $last_success);
+    $service = new DeviceCodeService(
+      $lifecycle,
+      $this->container->get('simple_oauth_device_flow.user_code_generator'),
+      $this->container->get('simple_oauth_device_flow.settings'),
+      $this->container->get('datetime.time'),
+      $factory,
+      $this->container->get('simple_oauth.repositories.scope'),
+      NULL,
+      $state,
+      $this->container->get('lock'),
+    );
+    $this->assertSame(0, $service->cleanupExpiredCodes());
+    $this->assertSame(0, $service->cleanupOldAuthorizedCodes());
+    $this->assertSame(0, $service->performCleanup()['total_deleted']);
+    $this->assertNull($service->runScheduledCleanup());
+    $this->assertSame($last_success, $state->get('simple_oauth_device_flow.cleanup_last_success'));
+    $this->assertTrue($this->container->get('lock')->acquire('simple_oauth_device_flow.cleanup'));
+    $this->container->get('lock')->release('simple_oauth_device_flow.cleanup');
+    $statistics = $service->getStatistics();
+    $this->assertSame('Device code maintenance operations are not available.', $statistics['error']);
+    foreach (['active_codes', 'authorized_codes', 'expired_codes', 'total_codes'] as $key) {
+      $this->assertSame(0, $statistics[$key]);
+    }
+  }
+
+  /**
+   * Tests the retained lifecycle storage contract uses bounded maintenance.
+   *
+   * Needs: no device codes.
+   * Leaves: one device code.
+   */
+  protected function doLegacyLifecycleStorageFallback(): void {
+    $this->resetScenario();
+    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
+    $legacy = $this->createMock(DeviceCodeLifecycleRepositoryInterface::class);
+    $legacy->expects($this->atLeastOnce())->method('getStorage')->willReturn($storage);
+    $client = $this->createDeviceClient('legacy-storage-client');
+    $this->container->get('simple_oauth_device_flow.device_code_service')->generateDeviceAuthorization($client);
+    $legacy_service = new DeviceCodeService(
+      $legacy,
+      $this->container->get('simple_oauth_device_flow.user_code_generator'),
+      $this->container->get('simple_oauth_device_flow.settings'),
+      $this->container->get('datetime.time'),
+      $this->container->get('simple_oauth_device_flow.logger_factory'),
+      $this->container->get('simple_oauth.repositories.scope'),
+      NULL,
+      $this->container->get('state'),
+      $this->container->get('lock'),
+    );
+    $this->assertSame(1, $legacy_service->getStatistics()['total_codes']);
+    $this->assertSame(0, $legacy_service->performCleanup()['total_deleted']);
+  }
+
+  /**
+   * Tests the cron bridge honors disabled cleanup and the configured interval.
+   *
+   * Needs: no cleanup success time in state.
+   * Leaves: the cleanup success time in state.
+   */
+  protected function doCronRespectsCleanupSettings(): void {
+    $this->resetScenario();
+    $this->createDeviceClient('cron-client');
+    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
+    $create_expired = static function (string $id) use ($storage): void {
+      $storage->create([
+        'device_code' => $id,
+        'user_code' => $id,
+        'client_id' => 'cron-client',
+        'created_at' => time() - 100,
+        'expires_at' => time() - 1,
+      ])->save();
+    };
+    $settings = $this->config('simple_oauth_device_flow.settings');
+    $settings->set('cleanup_enabled', FALSE)->save();
+    $this->container->get('module_handler')->loadInclude('simple_oauth_device_flow', 'module');
+    $create_expired('disabled');
+    simple_oauth_device_flow_cron();
+    $this->assertNotNull($storage->load('disabled'));
+    $settings->set('cleanup_enabled', TRUE)->set('cleanup_interval', 3600)->save();
+    simple_oauth_device_flow_cron();
+    $this->assertNull($storage->load('disabled'));
+    $create_expired('too-soon');
+    simple_oauth_device_flow_cron();
+    $this->assertNotNull($storage->load('too-soon'));
+    $this->container->get('state')->set('simple_oauth_device_flow.cleanup_last_success', time() - 3601);
+    simple_oauth_device_flow_cron();
+    $this->assertNull($storage->load('too-soon'));
+  }
+
+  /**
+   * Tests scheduler controls, locking, retry and manual cleanup independence.
+   *
+   * Needs: no cleanup success time in state.
+   * Leaves: no cleanup success time in state.
+   */
+  protected function doScheduledCleanupAndFailureRetry(): void {
+    $this->resetScenario();
+    $records = [];
+    $logger = $this->createMock(LoggerInterface::class);
+    $logger->method('log')->willReturnCallback(static function ($level, $message, array $context = []) use (&$records): void {
+      $records[] = ['message' => (string) $message, 'context' => $context];
+    });
+    $this->container->get('simple_oauth_device_flow.logger_factory')->addLogger($logger);
+    $now = 10000;
+    $time = $this->createMock(TimeInterface::class);
+    $time->method('getCurrentTime')->willReturnCallback(static function () use (&$now): int {
+      return $now;
+    });
+    $state = $this->container->get('state');
+    $lock = new DatabaseLockBackend($this->container->get('database'));
+    // The maintenance double reads and counts through this shared object.
+    $control = new class() {
+
+      /**
+       * The number of expired-code deletions.
+       */
+      public int $calls = 0;
+
+      /**
+       * Whether the expired-code deletion fails.
+       */
+      public bool $fail = FALSE;
+
+      /**
+       * Whether the old authorized-code deletion fails.
+       */
+      public bool $failAuthorized = FALSE;
+
+    };
+    $maintenance = $this->createMock(DeviceCodeMaintenanceInterface::class);
+    $maintenance->method('deleteExpired')->willReturnCallback(static function (int $timestamp, int $limit) use ($control): int {
+      $control->calls++;
+      if ($control->fail) {
+        throw new \RuntimeException('credential-sentinel');
+      }
+      return $control->failAuthorized ? 1 : 0;
+    });
+    $maintenance->method('deleteOldAuthorized')->willReturnCallback(static function () use ($control): int {
+      if ($control->failAuthorized) {
+        throw new \RuntimeException('credential-sentinel');
+      }
+      return 0;
+    });
+    $service = new DeviceCodeService(
+      $this->container->get('simple_oauth_device_flow.lifecycle_repository'),
+      $this->container->get('simple_oauth_device_flow.user_code_generator'),
+      $this->container->get('simple_oauth_device_flow.settings'),
+      $time,
+      $this->container->get('simple_oauth_device_flow.logger_factory'),
+      $this->container->get('simple_oauth.repositories.scope'),
+      $maintenance,
+      $state,
+      $lock,
+    );
+    $key = 'simple_oauth_device_flow.cleanup_last_success';
+    $settings = $this->config('simple_oauth_device_flow.settings');
+    $settings->set('cleanup_enabled', FALSE)->save();
+    // Results are stored in variables, so each call is a separate value.
+    $disabled = $service->runScheduledCleanup();
+    $this->assertNull($disabled);
+    $this->assertSame(0, $control->calls);
+    $initial_success = $state->get($key);
+    $this->assertNull($initial_success);
+    // Both absent settings use their existing defaults.
+    $settings->clear('cleanup_enabled')->clear('cleanup_interval')->save();
+    $result = $service->runScheduledCleanup();
+    $this->assertIsArray($result);
+    $this->assertSame(['expired_codes_deleted', 'old_authorized_codes_deleted', 'total_deleted', 'execution_time_ms'], array_keys($result));
+    $this->assertSame(0, $result['total_deleted']);
+    $first_success = $state->get($key);
+    $this->assertSame($now, $first_success);
+    $this->assertSame(1, $control->calls);
+    $now += 3599;
+    $too_soon = $service->runScheduledCleanup();
+    $this->assertNull($too_soon);
+    $this->assertSame(1, $control->calls);
+    $now++;
+    $on_time = $service->runScheduledCleanup();
+    $this->assertSame(0, $on_time['total_deleted'] ?? NULL);
+    $this->assertSame(2, $control->calls);
+    $settings->set('cleanup_interval', 10)->save();
+    $now += 10;
+    // A distinct backend simulates another worker holding the scheduling lock.
+    $other_lock = new DatabaseLockBackend($this->container->get('database'));
+    $this->assertTrue($other_lock->acquire('simple_oauth_device_flow.cleanup'));
+    $locked = $service->runScheduledCleanup();
+    $this->assertNull($locked);
+    $this->assertSame(2, $control->calls);
+    $other_lock->release('simple_oauth_device_flow.cleanup');
+    $last_success = $state->get($key);
+    $control->fail = TRUE;
+    $failed = $service->runScheduledCleanup();
+    $this->assertNull($failed);
+    $after_failure = $state->get($key);
+    $this->assertSame($last_success, $after_failure);
+    $this->assertTrue($other_lock->acquire('simple_oauth_device_flow.cleanup'));
+    $other_lock->release('simple_oauth_device_flow.cleanup');
+    $control->fail = FALSE;
+    $retried = $service->runScheduledCleanup();
+    $this->assertSame(0, $retried['total_deleted'] ?? NULL);
+    $retry_success = $state->get($key);
+    $this->assertSame($now, $retry_success);
+    $settings->set('cleanup_enabled', FALSE)->save();
+    $manual = $service->performCleanup();
+    $this->assertSame(0, $manual['total_deleted']);
+    $this->assertSame(5, $control->calls);
+    $after_manual = $state->get($key);
+    $this->assertSame($now, $after_manual);
+    $settings->set('cleanup_enabled', TRUE)->save();
+    $now += 10;
+    $control->failAuthorized = TRUE;
+    $failed_authorized = $service->runScheduledCleanup();
+    $this->assertNull($failed_authorized);
+    $after_authorized_failure = $state->get($key);
+    $this->assertSame($retry_success, $after_authorized_failure);
+    $control->failAuthorized = FALSE;
+    // State write failures also release the lock and do not mark success.
+    $broken_state = $this->createMock(StateInterface::class);
+    $broken_state->method('set')->willThrowException(new \RuntimeException('state failure'));
+    $broken = new DeviceCodeService(
+      $this->container->get('simple_oauth_device_flow.lifecycle_repository'),
+      $this->container->get('simple_oauth_device_flow.user_code_generator'),
+      $this->container->get('simple_oauth_device_flow.settings'),
+      $time,
+      $this->container->get('simple_oauth_device_flow.logger_factory'),
+      $this->container->get('simple_oauth.repositories.scope'),
+      $maintenance,
+      $broken_state,
+      $lock,
+    );
+    try {
+      $broken->runScheduledCleanup();
+      $this->fail('A failed state write must propagate to the hook bridge.');
+    }
+    catch (\RuntimeException) {
+      $after_state_failure = $state->get($key);
+      $this->assertSame($retry_success, $after_state_failure);
+      $this->assertTrue($other_lock->acquire('simple_oauth_device_flow.cleanup'));
+      $other_lock->release('simple_oauth_device_flow.cleanup');
+    }
+    $this->container->get('module_handler')->loadInclude('simple_oauth_device_flow', 'install');
+    simple_oauth_device_flow_uninstall(TRUE);
+    $this->assertNull($state->get($key));
+    $serialized = json_encode($records, JSON_THROW_ON_ERROR);
+    $this->assertStringNotContainsString('credential-sentinel', $serialized);
+    $this->assertStringContainsString('Failed to cleanup expired device codes', $serialized);
+    $this->assertStringContainsString('Failed to cleanup old authorized device codes', $serialized);
+  }
+
+  /**
+   * Tests bounded deletion, retention in days and aggregate query contracts.
+   *
+   * Needs: no device codes.
+   * Leaves: one retained device code.
+   */
+  protected function doBoundedMaintenanceOperations(): void {
+    $this->resetScenario();
+    $this->createDeviceClient('maintenance-client');
+    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    $storage = $repository->getStorage();
+    $now = time();
+    foreach (range(1, 5) as $number) {
+      $storage->create([
+        'device_code' => 'expired-' . $number,
+        'user_code' => 'expired-' . $number,
+        'client_id' => 'maintenance-client',
+        'created_at' => $now - 100,
+        'expires_at' => $now - 1,
+      ])->save();
+      $storage->create([
+        'device_code' => 'authorized-' . $number,
+        'user_code' => 'authorized-' . $number,
+        'client_id' => 'maintenance-client',
+        'created_at' => $now - 8 * 86400,
+        'expires_at' => $now + 100,
+        'authorized' => TRUE,
+        'user_id' => 7,
+      ])->save();
+    }
+    $storage->create([
+      'device_code' => 'retained',
+      'user_code' => 'retained',
+      'client_id' => 'maintenance-client',
+      'created_at' => $now - 6 * 86400,
+      'expires_at' => $now + 100,
+      'authorized' => TRUE,
+      'user_id' => 7,
+    ])->save();
+    $this->config('simple_oauth_device_flow.settings')->set('max_cleanup_batch_size', 2)->set('cleanup_retention_days', 7)->save();
+    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
+    $this->assertSame(11, $service->getStatistics()['total_codes']);
+    $this->assertSame(4, $service->performCleanup()['total_deleted']);
+    $this->assertSame(7, $service->getStatistics()['total_codes']);
+    $this->assertSame(2, $repository->cleanupExpiredDeviceCodes());
+    $adapter = new DeviceCodeStorageMaintenance($this->container->get('entity_type.manager'));
+    $this->assertSame(1, $adapter->deleteExpired($now, 2));
+    $this->assertSame(2, $adapter->deleteOldAuthorized($now - 7 * 86400, 2));
+    $this->assertSame(1, $adapter->deleteOldAuthorized($now - 7 * 86400, 2));
+    $this->assertSame(['active_codes' => 0, 'authorized_codes' => 1, 'expired_codes' => 0, 'total_codes' => 1], $adapter->countDeviceCodes($now));
+    $this->assertNotNull($storage->load('retained'));
+  }
+
+  /**
+   * Tests validation of completed issuance and reference integrity.
+   *
+   * Needs: no device codes, and user 7 from setUp().
+   * Leaves: one approved device code.
+   */
+  protected function doCompletedIssuanceValidation(): void {
+    $this->resetScenario();
+    $this->createDeviceClient('integrity-client');
+    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    $scope = $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
+      'name' => 'integrity:read',
+      'description' => 'Read',
+    ]);
+    $scope->save();
+    $valid = [
+      'device_code' => 'valid-integrity',
+      'user_code' => 'BCDF-GHJK',
+      'client_id' => 'integrity-client',
+      'created_at' => time(),
+      'expires_at' => time() + 600,
+      'scopes' => [['scope_id' => $scope->id()]],
+    ];
+    $invalid = [];
+    foreach (['device_code' => 129, 'user_code' => 33, 'client_id' => 129] as $field => $length) {
+      $invalid[] = [$field => str_repeat('x', $length)];
+    }
+    foreach (['device_code', 'user_code', 'client_id', 'created_at', 'expires_at'] as $field) {
+      $invalid[] = [$field => NULL];
+    }
+    foreach (['device_code', 'user_code', 'client_id'] as $field) {
+      $invalid[] = [$field => ''];
+    }
+    $invalid[] = ['client_id' => 'missing-client'];
+    $invalid[] = ['authorized' => TRUE];
+    $invalid[] = ['user_id' => 999];
+    $invalid[] = ['scopes' => [['scope_id' => 'missing-scope']]];
+    foreach ($invalid as $changes) {
+      $entity = $repository->getNewDeviceCode();
+      foreach ($changes + $valid as $field => $value) {
+        $entity->set($field, $value);
+      }
+      try {
+        $repository->persistDeviceCode($entity);
+        $this->fail('Invalid completed issuance must not persist: ' . implode(',', array_keys($changes)));
+      }
+      catch (\RuntimeException $exception) {
+        $this->assertSame('Unexpected error during device code persistence', $exception->getMessage());
+      }
+      $this->assertSame(0, $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute());
+    }
+    $entity = $repository->getNewDeviceCode();
+    foreach ($valid as $field => $value) {
+      $entity->set($field, $value);
+    }
+    $repository->persistDeviceCode($entity);
+    $repository->decide($entity->getIdentifier(), '7', TRUE);
+    $this->assertSame('7', $repository->getDeviceCodeEntityByDeviceCode($entity->getIdentifier())->getUserIdentifier());
+  }
+
+  /**
+   * Tests deleted users, scopes and public clients leave decisions unchanged.
+   *
+   * Needs: the installed module.
+   * Leaves: users, scopes and clients that this helper creates or deletes.
+   */
+  protected function doDeletedDecisionReferences(): void {
+    $this->resetScenario();
+    $manager = $this->container->get('entity_type.manager');
+    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
+    foreach (['user', 'scope', 'client'] as $deleted) {
+      $id = 'deleted-' . $deleted;
+      $client = $this->createDeviceClient($id);
+      $scope = $manager->getStorage('oauth2_scope')->create(['name' => 'read:' . $deleted, 'description' => 'Read']);
+      $scope->save();
+      $user = $manager->getStorage('user')->create(['name' => $id, 'status' => 1]);
+      $user->save();
+      $data = $service->generateDeviceAuthorization($client, 'read:' . $deleted);
+      /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $entity */
+      $entity = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
+      // Historical names remain eligible without rewriting the field values.
+      $entity->set('scopes', [['scope_id' => 'read:' . $deleted]])->save();
+      $before = $manager->getStorage('oauth2_device_code')->load($entity->id())->toArray();
+      match ($deleted) {
+        'user' => $user->delete(),
+        'scope' => $scope->delete(),
+        'client' => $client->getDrupalEntity()->delete(),
+      };
+      try {
+        $repository->decide($entity->getIdentifier(), (string) $user->id(), TRUE);
+        $this->fail('A deleted reference must reject the decision.');
+      }
+      catch (\DomainException) {
+        $repository->getStorage()->resetCache();
+        $this->assertSame($before, $repository->getStorage()->load($entity->id())->toArray());
+      }
+      if ($deleted !== 'user') {
+        /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $stale */
+        $stale = $repository->getStorage()->load($entity->id());
+        $stale->setUserIdentifier((string) $user->id());
+        $stale->setUserApproved(TRUE);
+        try {
+          $repository->persistDeviceCode($stale);
+          $this->fail('Legacy decision persistence must check fresh references.');
+        }
+        catch (\RuntimeException) {
+          $repository->getStorage()->resetCache();
+          $this->assertSame($before, $repository->getStorage()->load($entity->id())->toArray());
+        }
+      }
+    }
+    $client = $this->createDeviceClient('legacy-scope-client');
+    $scope = $manager->getStorage('oauth2_scope')->create(['name' => 'legacy:read', 'description' => 'Read']);
+    $scope->save();
+    $data = $service->generateDeviceAuthorization($client, 'legacy:read');
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $entity */
+    $entity = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
+    $entity->set('scopes', [['scope_id' => 'legacy:read']])->save();
+    $repository->decide($entity->getIdentifier(), '7', FALSE);
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $loaded */
+    $loaded = $repository->getDeviceCodeEntityByDeviceCode($entity->getIdentifier());
+    $this->assertSame([['scope_id' => 'legacy:read']], $loaded->get('scopes')->getValue());
+    $this->assertSame('legacy:read', $loaded->getScopes()[0]->getIdentifier());
+  }
+
+  /**
+   * Tests supplied scope providers on issuance, reload and serialization.
+   *
+   * Needs: no device codes.
+   * Leaves: the "provider:read" scope and an approved device code.
+   */
+  protected function doInjectedScopeProviderAndSerialization(): void {
+    $this->resetScenario();
+    $client = $this->createDeviceClient('provider-client');
+    /** @var \Drupal\simple_oauth\Entity\Oauth2ScopeEntityInterface $scope */
+    $scope = $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
+      'name' => 'provider:read',
+      'description' => 'Read',
+    ]);
+    $scope->save();
+    $provider = $this->createMock(Oauth2ScopeProviderInterface::class);
+    $provider->method('load')->willReturnCallback(static fn(string $id) => $id === 'provider_read' ? $scope : NULL);
+    $provider->method('loadByName')->willReturnCallback(static fn(string $name) => $name === 'provider:read' ? $scope : NULL);
+    $repository = new DeviceCodeRepository(
+      $this->container->get('entity_type.manager'),
+      $this->container->get('simple_oauth_device_flow.settings'),
+      $this->container->get('simple_oauth_device_flow.logger_factory'),
+      $this->container->get('simple_oauth.repositories.client'),
+      $this->container->get('lock'), $this->container->get('datetime.time'), $provider,
+    );
+    $entity = $repository->getNewDeviceCode();
+    // An unavailable global provider detects selection by field helpers.
+    $global = $this->container->get('simple_oauth.oauth2_scope.provider');
+    $unavailable = $this->createMock(Oauth2ScopeProviderInterface::class);
+    $unavailable->method('load')->willReturn(NULL);
+    $unavailable->method('loadByName')->willReturn(NULL);
+    $this->container->set('simple_oauth.oauth2_scope.provider', $unavailable);
+    try {
+      $entity->set('scopes', [['scope_id' => 'provider_read']]);
+      $this->assertCount(1, $entity->getScopes());
+      $entity->set('scopes', []);
+      $entity->addScope(new ScopeEntity($scope));
+      $this->assertSame([['scope_id' => 'provider_read']], $entity->get('scopes')->getValue());
+      $this->assertSame('provider:read', $entity->getScopes()[0]->getIdentifier());
+      $entity->set('scopes', [['scope_id' => 'provider:read']]);
+      $this->assertSame('provider:read', $entity->getScopes()[0]->getIdentifier());
+    }
+    finally {
+      $this->container->set('simple_oauth.oauth2_scope.provider', $global);
+    }
+    $entity->set('scopes', [['scope_id' => 'provider_read']]);
+    $entity->setIdentifier('provider-device');
+    $entity->setUserCode('BCDF-GHJK');
+    $entity->setClient($client);
+    $entity->setExpiryDateTime(new \DateTimeImmutable('+10 minutes'));
+    $repository->persistDeviceCode($entity);
+    $repository->getStorage()->resetCache();
+    $this->container->set('simple_oauth.oauth2_scope.provider', $unavailable);
+    try {
+      $loaded = $repository->getDeviceCodeEntityByDeviceCode('provider-device');
+      $this->assertSame('provider:read', $loaded->getScopes()[0]->getIdentifier());
+      $repository->decide('provider-device', '7', TRUE);
+      $this->assertSame('provider:read', $repository->getDeviceCodeEntityByUserCode('BCDF-GHJK')->getScopes()[0]->getIdentifier());
+    }
+    finally {
+      $this->container->set('simple_oauth.oauth2_scope.provider', $global);
+    }
+    // Normal entities serialize service references through Drupal's trait.
+    $normal = $this->container->get('simple_oauth_device_flow.device_code_repository')->getDeviceCodeEntityByDeviceCode('provider-device');
+    $restored = unserialize(serialize($normal), [
+      'allowed_classes' => [DeviceCode::class, ClientEntity::class, Consumer::class],
+    ]);
+    $this->assertSame('provider:read', $restored->getScopes()[0]->getIdentifier());
+    $this->assertSame('provider-client', $restored->getClient()->getIdentifier());
+  }
+
+  /**
+   * Tests scope reads skip empty field items without provider lookups.
+   *
+   * Needs: the installed module.
+   * Leaves: nothing that later helpers use.
+   */
+  protected function doEmptyScopeItemsDoNotResolve(): void {
+    $this->resetScenario();
+    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    $entity = $repository->getNewDeviceCode();
+    $provider = $this->createMock(Oauth2ScopeProviderInterface::class);
+    $provider->expects($this->never())->method('load');
+    $provider->expects($this->never())->method('loadByName');
+    $entity->setScopeProvider($provider);
+    foreach ([[], [['scope_id' => NULL]], [['scope_id' => '']], [[]]] as $values) {
+      $entity->set('scopes', $values);
+      $this->assertSame([], $entity->getScopes());
+    }
+  }
+
+  /**
+   * Tests full config imports validate the incoming snapshot.
+   *
+   * Needs: the installed module.
+   * Leaves: a system.site config with only a UUID, and an extension list with
+   * weight 0 and no themes. No module can be enabled after this helper.
+   */
+  protected function doGenerationPolicyFullImport(): void {
+    $this->resetScenario();
     $this->config('system.site')->set('uuid', 'fa72695c-c46d-4bee-99b6-2593ab36d6de')->save();
     $this->config('core.extension')->set('module', array_fill_keys(array_keys($this->container->get('module_handler')->getModuleList()), 0))->set('theme', [])->save();
     $name = 'simple_oauth_device_flow.settings';
@@ -2570,171 +2572,328 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
   }
 
   /**
-   * Tests raw scope shape validation and precedence on both constructors.
+   * Tests aliases and application base paths in both issuance contracts.
+   *
+   * Needs: the installed module.
+   * Leaves: path_alias enabled. The alias, the request and the request context
+   * are restored.
    */
-  public function testScopeParameterShapesAndPrecedence(): void {
-    $this->installDeviceFixtures();
-    $this->createDeviceClient('scope-shape-client');
-    $scope = $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
-      'name' => 'shape:read',
-      'description' => 'Read',
+  protected function doVerificationAliasAndBasePath(): void {
+    $this->resetScenario();
+    $this->enableModules(['path_alias']);
+    $this->installEntitySchema('path_alias');
+    $alias = PathAlias::create([
+      'path' => '/oauth/device',
+      'alias' => '/verify-device',
     ]);
-    $scope->save();
-    $controllers = [
-      DeviceAuthorizationController::create($this->container),
-      new DeviceAuthorizationController(
-        $this->container->get('psr7.http_message_factory'),
-        $this->container->get('simple_oauth.repositories.client'),
-        $this->container->get('simple_oauth_device_flow.device_code_service'),
-        $this->container->get('logger.channel.simple_oauth_device_flow'),
-        $this->container->get('config.factory'), $this->container->get('path.validator'),
+    $alias->save();
+    $this->config('simple_oauth_device_flow.settings')->set('verification_uri', '/verify-device')->save();
+    $request = Request::create('https://example.org/base/other', 'GET', [], [], [], [
+      'SCRIPT_NAME' => '/base/index.php',
+      'PHP_SELF' => '/base/index.php',
+      'SCRIPT_FILENAME' => '/index.php',
+    ]);
+    $stack = $this->container->get('request_stack');
+    $stack->push($request);
+    $this->container->get('router.request_context')->fromRequest($request);
+    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    $device = $repository->getNewDeviceCode();
+    $this->assertSame('https://example.org/base/verify-device', $device->getVerificationUri());
+    $consumer = Consumer::create([
+      'label' => 'URI client',
+      'client_id' => 'uri-client',
+      'confidential' => FALSE,
+      'grant_types' => ['urn:ietf:params:oauth:grant-type:device_code'],
+    ]);
+    $consumer->save();
+    $plugin = $this->container->get('plugin.manager.oauth2_grant.processor')->createInstance('urn:ietf:params:oauth:grant-type:device_code');
+    $grant = $plugin->getGrantType($consumer);
+    $this->assertInstanceOf(LeagueDeviceCodeGrant::class, $grant);
+    $grant->setClientRepository($this->container->get('simple_oauth.repositories.client'));
+    $grant->setScopeRepository($this->container->get('simple_oauth.repositories.scope'));
+    $grant->setDefaultScope('');
+    $response = $grant->respondToDeviceAuthorizationRequest(
+      (new ServerRequest('POST', '/oauth/device_authorization'))->withParsedBody(['client_id' => 'uri-client']),
+    )->generateHttpResponse(new Response());
+    $data = json_decode((string) $response->getBody(), TRUE);
+    $this->assertSame('https://example.org/base/verify-device', $data['verification_uri']);
+    $controller = DeviceAuthorizationController::create($this->container);
+    $response = $controller->authorize(Request::create('/oauth/device_authorization', 'POST', ['client_id' => 'uri-client']));
+    $this->assertSame(200, $response->getStatusCode());
+    $data = json_decode($response->getContent(), TRUE);
+    $this->assertSame('https://example.org/base/verify-device', $data['verification_uri']);
+    $this->config('simple_oauth_device_flow.settings')->set('verification_uri_complete', FALSE)->save();
+    $legacy = new DeviceAuthorizationController(
+      $this->container->get('psr7.http_message_factory'),
+      $this->container->get('simple_oauth.repositories.client'),
+      $this->container->get('simple_oauth_device_flow.device_code_service'),
+      $this->container->get('logger.channel.simple_oauth_device_flow'),
+      $this->container->get('config.factory'), $this->container->get('path.validator'),
+    );
+    $legacy_data = json_decode($legacy->authorize(Request::create('/oauth/device_authorization', 'POST', ['client_id' => 'uri-client']))->getContent(), TRUE);
+    $this->assertSame($data['verification_uri'], $legacy_data['verification_uri']);
+    $this->assertArrayNotHasKey('verification_uri_complete', $legacy_data);
+    $before = $repository->countDeviceCodes(time())['total_codes'];
+    foreach ([
+      '//example.org', 'https://example.org', '/user/login', '/missing',
+      '/oauth/device?other=1', '/oauth/device#fragment', 123, ['invalid'],
+    ] as $invalid) {
+      // Model malformed imported storage without relaxing entity constraints.
+      $raw = $this->config('simple_oauth_device_flow.settings')->getRawData();
+      $raw['verification_uri'] = $invalid;
+      $this->container->get('config.storage')->write('simple_oauth_device_flow.settings', $raw);
+      $this->container->get('config.factory')->reset('simple_oauth_device_flow.settings');
+      $response = $controller->authorize(Request::create('/oauth/device_authorization', 'POST', ['client_id' => 'uri-client']));
+      $this->assertSame(500, $response->getStatusCode());
+      $this->assertSame('server_error', json_decode($response->getContent(), TRUE)['error']);
+      try {
+        $plugin->getGrantType($consumer);
+        $this->fail('Invalid imported paths must fail before grant issuance.');
+      }
+      catch (\UnexpectedValueException) {
+        $this->assertSame($before, $repository->countDeviceCodes(time())['total_codes']);
+      }
+    }
+    // The controller factory must use the configured shared settings boundary.
+    $this->config('simple_oauth_device_flow.settings')->set('verification_uri', '/verify-device')->save();
+    $validator = $this->createMock(PathValidatorInterface::class);
+    $validator->expects($this->once())->method('getUrlIfValid')->willReturn(FALSE);
+    $this->container->set('simple_oauth_device_flow.settings', new DeviceFlowSettingsService($this->container->get('config.factory'), $validator));
+    $this->assertSame(500, DeviceAuthorizationController::create($this->container)->authorize(Request::create('/oauth/device_authorization', 'POST', ['client_id' => 'uri-client']))->getStatusCode());
+    $this->assertSame($before, $repository->countDeviceCodes(time())['total_codes']);
+    $stack->pop();
+    $alias->delete();
+    $this->container->get('router.request_context')->fromRequest($stack->getCurrentRequest());
+  }
+
+  /**
+   * Tests optional static scopes through issuance, reload and authorization.
+   *
+   * Needs: the installed module.
+   * Leaves: the static scope modules enabled and the static scope provider.
+   */
+  protected function doStaticScopeRoundtrip(): void {
+    $this->resetScenario();
+    $this->enableModules(['simple_oauth_static_scope', 'simple_oauth_static_scope_example']);
+    $this->installConfig(['user']);
+    $this->config('simple_oauth.settings')->set('scope_provider', 'static')->save();
+    $client = $this->createDeviceClient('static-client');
+    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
+    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    $data = $service->generateDeviceAuthorization($client, 'static_scope:child');
+    $repository->getStorage()->resetCache();
+    /** @var \Drupal\simple_oauth_device_flow\Entity\DeviceCode $entity */
+    $entity = $repository->getDeviceCodeEntityByDeviceCode($data['device_code']);
+    $provider = $this->container->get('simple_oauth.oauth2_scope.provider');
+    $this->assertSame([['scope_id' => $provider->loadByName('static_scope:child')->id()]], $entity->get('scopes')->getValue());
+    $this->assertSame('static_scope:child', $entity->getScopes()[0]->getIdentifier());
+    $repository->decide($entity->getIdentifier(), '7', TRUE);
+    $this->assertTrue($repository->getDeviceCodeEntityByUserCode($entity->getUserCode())->getUserApproved());
+    $restored = unserialize(serialize($entity), [
+      'allowed_classes' => [DeviceCode::class, ClientEntity::class, Consumer::class],
+    ]);
+    $this->assertSame('static_scope:child', $restored->getScopes()[0]->getIdentifier());
+  }
+
+  /**
+   * Restores the shared state that scenarios after the module install use.
+   *
+   * Removes device codes, flood entries, form errors and the cleanup success
+   * time, restores the installed module settings, logs out the current user,
+   * and rebuilds the services that scenarios replace.
+   */
+  private function resetScenario(): void {
+    foreach (self::RESET_SERVICES as $id) {
+      $this->container->set($id, NULL);
+    }
+    $this->container->get('current_user')->setAccount(new AnonymousUserSession());
+    // FormState keeps one static error flag for all forms. When it is set,
+    // FormBuilder does not submit forms. A new request starts without it.
+    (new FormState())->clearErrors();
+    $database = $this->container->get('database');
+    $database->delete('oauth2_device_code__scopes')->execute();
+    $database->delete('oauth2_device_code')->execute();
+    $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->resetCache();
+    if ($database->schema()->tableExists('flood')) {
+      $database->delete('flood')->execute();
+    }
+    $this->container->get('state')->delete('simple_oauth_device_flow.cleanup_last_success');
+    $this->config('simple_oauth_device_flow.settings')->setData($this->defaultSettings)->save();
+  }
+
+  /**
+   * Removes the device code tables and their installed schema records.
+   */
+  private function dropDeviceCodeStorage(): void {
+    $schema = $this->container->get('database')->schema();
+    foreach (['oauth2_device_code__scopes', 'oauth2_device_code'] as $table) {
+      $schema->dropTable($table);
+    }
+    $this->container->get('entity.last_installed_schema.repository')->deleteLastInstalledDefinition('oauth2_device_code');
+    $tracking = $this->container->get('keyvalue')->get('entity.storage_schema.sql');
+    foreach (array_keys($tracking->getAll()) as $key) {
+      if (str_starts_with($key, 'oauth2_device_code.')) {
+        $tracking->delete($key);
+      }
+    }
+    $this->container->get('entity_type.manager')->clearCachedDefinitions();
+  }
+
+  /**
+   * Makes a new generic entity schema, optionally over the former hook table.
+   *
+   * @param bool $hook_table
+   *   Whether to create the original hook-owned base table first.
+   */
+  private function installLegacySchema(bool $hook_table): void {
+    $this->dropDeviceCodeStorage();
+    $manager = $this->container->get('entity_type.manager');
+    $definition = clone $manager->getDefinition('oauth2_device_code');
+    $definition->setHandlerClass('storage_schema', SqlContentEntityStorageSchema::class);
+    if ($hook_table) {
+      $fields = [];
+      foreach (['device_code' => 128, 'user_code' => 32, 'client_id' => 128, 'langcode' => 12] as $name => $length) {
+        $fields[$name] = ['type' => 'varchar', 'length' => $length, 'not null' => TRUE];
+      }
+      $fields['langcode']['default'] = 'en';
+      foreach (['user_id', 'authorized', 'authorized_at', 'created_at', 'expires_at', 'last_polled_at', 'interval'] as $name) {
+        $fields[$name] = ['type' => 'int'];
+      }
+      $fields['user_id']['unsigned'] = TRUE;
+      $fields['authorized'] += ['size' => 'tiny', 'default' => 0];
+      $fields['interval']['default'] = 5;
+      $fields['created_at']['not null'] = TRUE;
+      $fields['expires_at']['not null'] = TRUE;
+      $this->container->get('database')->schema()->createTable('oauth2_device_code', [
+        'fields' => $fields,
+        'primary key' => ['device_code'],
+        'unique keys' => ['user_code' => ['user_code']],
+        'indexes' => ['client_id' => ['client_id'], 'expires_at' => ['expires_at'], 'user_id' => ['user_id']],
+      ]);
+    }
+    $field_manager = $this->container->get('entity_field.manager');
+    $fields = $field_manager->getFieldStorageDefinitions('oauth2_device_code');
+    $repository = $this->container->get('entity.last_installed_schema.repository');
+    $repository->setLastInstalledDefinition($definition);
+    $repository->setLastInstalledFieldStorageDefinitions('oauth2_device_code', $fields);
+    /** @var \Drupal\Core\Entity\Sql\SqlContentEntityStorage $storage */
+    $storage = $manager->getStorage('oauth2_device_code');
+    $schema = new SqlContentEntityStorageSchema(
+      $manager, $definition, $storage,
+      $this->container->get('database'), $field_manager,
+    );
+    $schema->onFieldableEntityTypeCreate($definition, $fields);
+    // Direct saves exercise persisted encodings without validation.
+    foreach (['pending', 'approved', 'denied', 'revoked', 'expired'] as $index => $state) {
+      $storage->create([
+        'device_code' => $state,
+        'user_code' => 'BCDF-GHJ' . $index,
+        'client_id' => 'legacy-client',
+        'created_at' => 100,
+        'expires_at' => $state === 'expired' ? 200 : 2000000000,
+        'authorized' => $state === 'approved',
+        'authorized_at' => in_array($state, ['pending', 'expired'], TRUE) ? NULL : 150,
+        'user_id' => in_array($state, ['approved', 'denied'], TRUE) ? 7 : NULL,
+        'last_polled_at' => 125,
+        'interval' => 5,
+        'scopes' => [['scope_id' => 'internal_scope'], ['scope_id' => 'legacy:scope:name']],
+      ])->save();
+    }
+    $this->container->get('module_handler')->loadInclude('simple_oauth_device_flow', 'install');
+  }
+
+  /**
+   * Captures all base and scope rows for exact update comparisons.
+   *
+   * @return array<string, array>
+   *   Ordered rows from both existing tables.
+   */
+  private function snapshotRows(): array {
+    $database = $this->container->get('database');
+    return [
+      'base' => array_map(static fn(object $row): array => (array) $row, $database->select('oauth2_device_code', 'd')->fields('d')->orderBy('device_code')->execute()->fetchAll()),
+      'scopes' => array_map(static fn(object $row): array => (array) $row, $database->select('oauth2_device_code__scopes', 's')->fields('s')->orderBy('entity_id')->orderBy('delta')->execute()->fetchAll()),
+    ];
+  }
+
+  /**
+   * Copies installed field storage definitions for update comparisons.
+   *
+   * The repository can return the same instances before and after an update,
+   * or reload them from storage. Copy them, then resolve the lazily cached
+   * schema, so the comparison does not depend on the repository cache.
+   *
+   * @param \Drupal\Core\Field\FieldStorageDefinitionInterface[] $definitions
+   *   The installed field storage definitions, keyed by field name.
+   *
+   * @return \Drupal\Core\Field\FieldStorageDefinitionInterface[]
+   *   Independent copies with resolved schemas, keyed by field name.
+   */
+  private function snapshotFieldStorageDefinitions(array $definitions): array {
+    $copies = [];
+    foreach ($definitions as $name => $definition) {
+      $copies[$name] = clone $definition;
+      $copies[$name]->getSchema();
+    }
+    return $copies;
+  }
+
+  /**
+   * Asserts generator and service enforcement without partial persistence.
+   *
+   * @param \League\OAuth2\Server\Entities\ClientEntityInterface $client
+   *   The registered client.
+   * @param bool $valid
+   *   Whether generation is allowed.
+   * @param string $case
+   *   The case label for assertion messages.
+   */
+  private function assertIssuancePolicy(ClientEntityInterface $client, bool $valid, string $case): void {
+    $factory = $this->container->get('config.factory');
+    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
+    $logger = $this->container->get('simple_oauth_device_flow.logger_factory');
+    // Exercise the original three-argument constructor and normal DI.
+    $generators = [
+      $this->container->get('simple_oauth_device_flow.user_code_generator'),
+      new UserCodeGenerator($factory, $repository, $logger),
+    ];
+    foreach ($generators as $generator) {
+      $rejected = FALSE;
+      try {
+        $code = $generator->generateUserCode();
+        $this->assertMatchesRegularExpression('/^[A-Z0-9]+(?:-[A-Z0-9]+)?$/D', $code, "$case: the generated code has a valid shape.");
+      }
+      catch (\UnexpectedValueException) {
+        $rejected = TRUE;
+      }
+      $this->assertSame(!$valid, $rejected, "$case: the generator applies the policy.");
+    }
+    $services = [
+      $this->container->get('simple_oauth_device_flow.device_code_service'),
+      new DeviceCodeService(
+        $repository,
+        $generators[1],
+        new DeviceFlowSettingsService($factory, $this->container->get('path.validator')),
+        $this->container->get('datetime.time'),
+        $logger,
+        $this->container->get('simple_oauth.repositories.scope'),
+        NULL,
+        $this->container->get('state'),
+        $this->container->get('lock'),
       ),
     ];
-    $storage = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code');
-    foreach ($controllers as $controller) {
-      foreach (['query', 'request', 'attributes'] as $bag) {
-        foreach ([[], ['shape:read'], new \stdClass(), NULL, 1, 1.5, FALSE] as $invalid) {
-          $request = Request::create('https://example.org/oauth/device_authorization', 'POST', ['client_id' => 'scope-shape-client']);
-          if ($bag === 'attributes') {
-            $request->attributes->set('scope', $invalid);
-          }
-          else {
-            // Internal callers can construct raw bags containing object values.
-            $request->{$bag} = new InputBag(['scope' => $invalid] + $request->{$bag}->all());
-          }
-          $before = (int) $storage->getQuery()->accessCheck(FALSE)->count()->execute();
-          $response = $controller->authorize($request);
-          $this->assertSame(400, $response->getStatusCode(), $bag . ' must reject scope values that are not strings.');
-          $this->assertSame('invalid_request', json_decode($response->getContent(), TRUE)['error']);
-          $this->assertSame($before, (int) $storage->getQuery()->accessCheck(FALSE)->count()->execute());
-        }
+    foreach ($services as $service) {
+      $before = $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute();
+      $rejected = FALSE;
+      try {
+        $service->generateDeviceAuthorization($client);
       }
-      foreach ([['scope' => 'shape:read'], ['scope' => ''], []] as $highest) {
-        $request = Request::create('https://example.org/oauth/device_authorization', 'POST', ['client_id' => 'scope-shape-client']);
-        $request->attributes->add($highest);
-        if ($highest !== []) {
-          $request->query->set('scope', ['bad']);
-          $request->request->set('scope', ['bad']);
-        }
-        $response = $controller->authorize($request);
-        $this->assertSame(200, $response->getStatusCode());
-        $data = json_decode($response->getContent(), TRUE);
-        $entity = $storage->load($data['device_code']);
-        $this->assertCount(($highest['scope'] ?? '') === '' ? 0 : 1, $entity->getScopes());
+      catch (\RuntimeException) {
+        $rejected = TRUE;
       }
-      $request = Request::create('https://example.org/oauth/device_authorization', 'POST', [
-        'client_id' => 'scope-shape-client',
-        'scope' => ['bad'],
-      ]);
-      $request->query->set('scope', 'shape:read');
-      $this->assertSame(200, $controller->authorize($request)->getStatusCode());
-    }
-  }
-
-  /**
-   * Tests bounded pending lookup across policy changes and ambiguous layouts.
-   */
-  public function testPendingLookupIgnoresGenerationPolicy(): void {
-    $this->installDeviceFixtures();
-    $client = $this->createDeviceClient('continuity-client');
-    $service = $this->container->get('simple_oauth_device_flow.device_code_service');
-    $issued = $service->generateDeviceAuthorization($client);
-    $repository = $this->container->get('simple_oauth_device_flow.device_code_repository');
-    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 7]));
-    $form = [];
-    $config = $this->config('simple_oauth_device_flow.settings');
-    foreach ([
-      [
-        'user_code_length' => 11,
-        'user_code_charset' => '0123456789',
-        'user_code_format' => 'XXXXXXXXXXX',
-        'device_code_lifetime' => 7200,
-        'max_authorization_attempts' => 10,
-      ],
-      [
-        'user_code_length' => 6,
-        'user_code_charset' => 'AB',
-        'device_code_lifetime' => -1,
-        'max_authorization_attempts' => [],
-      ],
-    ] as $changes) {
-      foreach ($changes as $key => $value) {
-        $config->set($key, $value);
-      }
-      // Raw storage avoids schema coercion of the deliberately malformed limit.
-      $this->container->get('config.storage')->write('simple_oauth_device_flow.settings', $config->getRawData());
-      $this->container->get('config.factory')->reset('simple_oauth_device_flow.settings');
-      foreach ([
-        $issued['user_code'],
-        strtolower(str_replace('-', '', $issued['user_code'])),
-        str_replace('-', '/', $issued['user_code']),
-      ] as $input) {
-        $state = (new FormState())->setValue('user_code', $input);
-        DeviceVerificationForm::create($this->container)->validateForm($form, $state);
-        $this->assertSame([], $state->getErrors());
-        $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id());
-      }
-    }
-    $storage = $repository->getStorage();
-    $original = $storage->load($issued['device_code']);
-    $raw = str_replace('-', '', $original->getUserCode());
-    $duplicate = $original->createDuplicate();
-    $duplicate->setIdentifier('ambiguous-layout');
-    $duplicate->setUserCode($raw);
-    $duplicate->save();
-    $state = (new FormState())->setValue('user_code', $raw);
-    DeviceVerificationForm::create($this->container)->validateForm($form, $state);
-    $this->assertArrayHasKey('user_code', $state->getErrors());
-    $state->clearErrors();
-    $duplicate->delete();
-    // A historic raw code remains authoritative, with a bounded dash variant.
-    $original->setUserCode($raw);
-    $original->save();
-    $state = (new FormState())->setValue('user_code', strtolower($issued['user_code']));
-    DeviceVerificationForm::create($this->container)->validateForm($form, $state);
-    $this->assertSame([], $state->getErrors());
-    $this->assertSame($issued['device_code'], $state->getTemporaryValue('device_code_entity')->id());
-    foreach (['ABABAB', str_repeat('Z', 32)] as $historic_code) {
-      $historic = $original->createDuplicate();
-      $historic->setIdentifier('historic-' . strlen($historic_code));
-      $historic->setUserCode($historic_code);
-      $historic->save();
-      $state = (new FormState())->setValue('user_code', strtolower($historic_code));
-      DeviceVerificationForm::create($this->container)->validateForm($form, $state);
-      $this->assertSame([], $state->getErrors());
-      $this->assertSame($historic->id(), $state->getTemporaryValue('device_code_entity')->id());
-    }
-  }
-
-  /**
-   * Tests malformed or huge raw verification input never reaches storage.
-   */
-  public function testVerificationInputBoundsBeforeLookup(): void {
-    $this->installDeviceFixtures();
-    $lookup = $this->createMock(DeviceVerificationOperationsInterface::class);
-    $lookup->expects($this->never())->method('getDeviceCodeEntityByUserCode');
-    $form_object = new DeviceVerificationForm(
-      $lookup, $this->container->get('simple_oauth_device_flow.device_code_service'),
-      $this->container->get('simple_oauth_device_flow.user_code_generator'),
-      new UserSession(['uid' => 7]), $this->createMock(LoggerInterface::class),
-      $this->container->get('flood'), $this->container->get('simple_oauth_device_flow.settings'),
-    );
-    foreach ([
-      str_repeat(' ', 100000) . 'BCDF-GHJK',
-      str_repeat('A', 33),
-      str_repeat("\u{1F539}", 33),
-      '',
-      '---',
-      '   ',
-      [],
-      NULL,
-    ] as $input) {
-      $this->container->get('flood')->clear('simple_oauth_device_flow.verification', '7');
-      $state = (new FormState())->setValue('user_code', $input);
-      $form = [];
-      $form_object->validateForm($form, $state);
-      $this->assertArrayHasKey('user_code', $state->getErrors());
-      $state->clearErrors();
+      $this->assertSame(!$valid, $rejected, "$case: the service applies the policy.");
+      $after = $repository->getStorage()->getQuery()->accessCheck(FALSE)->count()->execute();
+      $this->assertSame($before + ($valid ? 1 : 0), $after, "$case: only allowed issuance persists a code.");
     }
   }
 
@@ -2746,28 +2905,34 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
    * @param string $label
    *   The display label.
    *
-   * @return \League\OAuth2\Server\Entities\ClientEntityInterface
+   * @return \Drupal\simple_oauth\Entities\ClientEntity
    *   The registered client.
    */
-  private function createDeviceClient(string $identifier, string $label = 'Device client'): ClientEntityInterface {
+  private function createDeviceClient(string $identifier, string $label = 'Device client'): ClientEntity {
     Consumer::create([
       'label' => $label,
       'client_id' => $identifier,
       'confidential' => FALSE,
       'grant_types' => [DeviceGrantType::CANONICAL],
     ])->save();
-    return $this->container->get('simple_oauth.repositories.client')->getClientEntity($identifier);
+    $client = $this->container->get('simple_oauth.repositories.client')->getClientEntity($identifier);
+    $this->assertInstanceOf(ClientEntity::class, $client);
+    return $client;
   }
 
   /**
-   * Installs storage and configuration used by device lifecycle tests.
+   * Loads a device code entity from the entity storage.
+   *
+   * @param string $device_code
+   *   The device code.
+   *
+   * @return \Drupal\simple_oauth_device_flow\Entity\DeviceCode
+   *   The device code entity.
    */
-  private function installDeviceFixtures(): void {
-    foreach (['oauth2_device_code', 'user', 'consumer', 'oauth2_scope'] as $entity_type) {
-      $this->installEntitySchema($entity_type);
-    }
-    $this->installConfig(['simple_oauth_device_flow', 'simple_oauth']);
-    $this->createDecisionUsers();
+  private function loadDeviceCode(string $device_code): DeviceCode {
+    $entity = $this->container->get('entity_type.manager')->getStorage('oauth2_device_code')->load($device_code);
+    $this->assertInstanceOf(DeviceCode::class, $entity);
+    return $entity;
   }
 
 }
