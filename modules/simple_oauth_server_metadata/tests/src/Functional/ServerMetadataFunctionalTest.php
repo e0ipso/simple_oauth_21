@@ -53,6 +53,7 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     'simple_oauth_pkce',
     'simple_oauth_client_registration',
     'resource_metadata_event_test',
+    'simple_oauth_server_metadata_claims_test',
   ];
 
   /**
@@ -140,6 +141,13 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
   private string $user2AuthToken;
 
   /**
+   * An access token with scope 'openid' for the configured claims helpers.
+   *
+   * @var string
+   */
+  private string $claimsAccessToken;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -201,6 +209,8 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     $this->doResourceMetadata();
     $this->doResourceMetadataFieldOverride();
     $this->doIssuedIdTokenPreservesUserClaims();
+    $this->doConfiguredClaimsReachUserInfoAndIdToken();
+    $this->doRemovedClaimLeavesUserInfoWithoutRebuild();
     $this->doSessionAuthorizedRevocation();
     $this->doStatelessRevocationPermissions();
     $this->doIssueIntrospectionTokens();
@@ -590,6 +600,72 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     $this->assertSame($owner->getEmail(), $token->claims()->get('email'));
     // simple_oauth sets the value of this claim. This module must keep it.
     $this->assertIsBool($token->claims()->get('email_verified'));
+  }
+
+  /**
+   * Tests that configured claims with a value reach UserInfo and the ID token.
+   *
+   * The test module supplies values for 'custom_claim', '0' and 'iss'. Only
+   * the first two are not JWT registered claim names.
+   *
+   * Needs: the test client, the scopes 'openid', 'profile' and 'email', and
+   *   an anonymous browser session.
+   * Leaves: the additional claims '0', 'custom_claim' and 'iss' in the module
+   *   settings, and an access token in $this->claimsAccessToken.
+   */
+  protected function doConfiguredClaimsReachUserInfoAndIdToken(): void {
+    // Sparse keys are what the settings form stores after a removed line.
+    $this->config('simple_oauth_server_metadata.settings')
+      ->set('additional_claims_supported', [2 => '0', 5 => 'custom_claim', 7 => 'iss'])
+      ->save();
+
+    $this->drupalGet('/.well-known/openid-configuration');
+    $metadata = Json::decode($this->getSession()->getPage()->getContent());
+    $this->assertContains('custom_claim', $metadata['claims_supported']);
+    $this->assertContains('0', $metadata['claims_supported']);
+
+    $owner = $this->drupalCreateUser(['access content', 'grant simple_oauth codes']);
+    [, $this->claimsAccessToken, $response] = $this->issueToken($this->testClient, $this->testClientSecret, 'access_token', $owner, [
+      'openid',
+      'profile',
+      'email',
+    ]);
+    $expected = [
+      'sub' => $owner->id(),
+      'name' => $owner->getDisplayName(),
+      'preferred_username' => $owner->getAccountName(),
+      'email' => $owner->getEmail(),
+      'custom_claim' => 'custom value',
+      0 => 'zero value',
+    ];
+
+    $token = (new Parser(new JoseEncoder()))->parse($response['id_token']);
+    $this->assertInstanceOf(UnencryptedToken::class, $token);
+    $this->assertEquals($expected, array_intersect_key($token->claims()->all(), $expected));
+    // The hook value of 'iss' must not replace the issuer of the ID token.
+    $this->assertSame($metadata['issuer'], $token->claims()->get('iss'));
+
+    $user_info = $this->requestUserInfo($this->claimsAccessToken);
+    $this->assertEquals($expected, array_intersect_key($user_info, $expected));
+    $this->assertArrayNotHasKey('iss', $user_info);
+  }
+
+  /**
+   * Tests that a removed claim leaves UserInfo without a cache rebuild.
+   *
+   * Needs: the settings and the access token that
+   *   doConfiguredClaimsReachUserInfoAndIdToken() leaves.
+   * Leaves: no additional claims in the module settings.
+   */
+  protected function doRemovedClaimLeavesUserInfoWithoutRebuild(): void {
+    $config = $this->config('simple_oauth_server_metadata.settings');
+    $config->set('additional_claims_supported', ['0'])->save();
+
+    $user_info = $this->requestUserInfo($this->claimsAccessToken);
+    $this->assertArrayNotHasKey('custom_claim', $user_info);
+    $this->assertSame('zero value', $user_info[0] ?? NULL);
+
+    $config->set('additional_claims_supported', [])->save();
   }
 
   /**
@@ -1070,6 +1146,23 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
       'Authorization' => 'Bearer ' . $bearer_token,
     ]);
     $this->assertSame(200, $response->getStatusCode());
+    return Json::decode((string) $response->getBody());
+  }
+
+  /**
+   * Requests the OpenID Connect UserInfo endpoint with a bearer token.
+   *
+   * @param string $access_token
+   *   The access token that authenticates the request.
+   *
+   * @return array
+   *   The decoded UserInfo claims.
+   */
+  private function requestUserInfo(string $access_token): array {
+    $response = $this->get(Url::fromRoute('simple_oauth.userinfo'), [
+      'headers' => ['Authorization' => 'Bearer ' . $access_token],
+    ]);
+    $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
     return Json::decode((string) $response->getBody());
   }
 

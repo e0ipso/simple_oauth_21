@@ -1,0 +1,8 @@
+name: 'Simple OAuth Server Metadata claims test'
+type: module
+description: 'Supplies values for configured OpenID Connect claims in tests.'
+package: Testing
+hidden: true
+core_version_requirement: ^10.3 || ^11
+dependencies:
+  - simple_oauth:simple_oauth
