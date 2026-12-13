@@ -15,6 +15,7 @@ use Drupal\Core\Entity\EntityStorageException;
 use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\Form\ConfigTarget;
 use Drupal\Core\Form\FormState;
+use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\Core\Routing\UrlGenerator;
 use Drupal\Core\Routing\UrlGeneratorInterface;
 use Drupal\Core\Session\AnonymousUserSession;
@@ -118,6 +119,7 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
     $this->doInstallIntegrationModules();
     $this->doRegistrationTypeUpdate();
     $this->doAllowedGrantTypesUpdate();
+    $this->doPostUpdatesRestrictSelfRegisteredClients();
     $this->doInstallEndpointPortability();
     $this->doDecoratedRegistrationOperations();
     $this->doConsumerCredentialOwnership();
@@ -364,6 +366,89 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
     simple_oauth_client_registration_update_10004();
     $this->assertSame(['authorization_code'], $this->config($name)->get('allowed_grant_types'));
     $this->config($name)->setData($original)->save();
+  }
+
+  /**
+   * Tests the post-updates that restrict existing self-registered clients.
+   *
+   * Needs: the integration modules installed, and the installed
+   * allowed_grant_types setting.
+   * Leaves: the clients of this helper, and a rebuilt container without the
+   * logger mock.
+   */
+  protected function doPostUpdatesRestrictSelfRegisteredClients(): void {
+    $this->deleteClients();
+    $device_grant = 'urn:ietf:params:oauth:grant-type:device_code';
+    $create = static function (string $client_id, array $grant_types, array $values = []): Consumer {
+      $consumer = Consumer::create($values + [
+        'client_id' => $client_id,
+        'label' => $client_id,
+        'grant_types' => $grant_types,
+        'confidential' => FALSE,
+        'pkce' => FALSE,
+        RegistrationType::FIELD => RegistrationType::Dynamic->value,
+      ]);
+      $consumer->save();
+      return $consumer;
+    };
+    // The kept grant type has delta 1, so the update leaves a gap at delta 0.
+    $mixed = $create('mixed', [$device_grant, 'authorization_code']);
+    $device_only = $create('device-only', [$device_grant], ['confidential' => TRUE]);
+    $manual = $create('manual', [$device_grant], [RegistrationType::FIELD => RegistrationType::Manual->value]);
+    // With "mixed", these are more public clients than one batch holds.
+    $batch = array_map(static fn (int $i): int|string => $create('public-' . $i, ['authorization_code'])->id(), range(1, 50));
+    // An empty registration type counts as self-registered.
+    $batch[] = $create('untyped', ['authorization_code'], [RegistrationType::FIELD => NULL])->id();
+    $access_tokens = array_map(static function (Consumer $consumer): int|string {
+      $token = Oauth2Token::create([
+        'bundle' => 'access_token',
+        'client' => $consumer->id(),
+        'value' => $consumer->getClientId() . '-access-token',
+        'expire' => time() + 300,
+      ]);
+      $token->save();
+      return $token->id();
+    }, [$mixed, $device_only]);
+    $tokens = $this->container->get('simple_oauth_client_registration.service.token');
+    $registration_token = $tokens->generateRegistrationAccessToken('mixed');
+    $logger = $this->createMock(LoggerInterface::class);
+    $logger->expects($this->once())->method('log')->with(RfcLogLevel::WARNING, $this->anything(), $this->callback(static fn (array $context): bool => ($context['@client_id'] ?? NULL) === 'device-only'));
+    $this->container->get('logger.factory')->get('simple_oauth_client_registration')->addLogger($logger);
+
+    $this->container->get('module_handler')->loadInclude('simple_oauth_client_registration', 'php', 'simple_oauth_client_registration.post_update');
+    $sandbox = [];
+    do {
+      $message = simple_oauth_client_registration_post_update_restrict_self_registered_grant_types($sandbox);
+    } while (($sandbox['#finished'] ?? 0) < 1);
+    $this->assertSame('Self-registered clients with restricted grant types: 1. Self-registered clients disabled because registration accepts none of their grant types: 1.', $message);
+    // The sandbox keeps no ID list, also on a site with many clients.
+    $this->assertSame([], array_filter($sandbox, 'is_array'));
+    $sandbox = [];
+    do {
+      $message = simple_oauth_client_registration_post_update_require_pkce_for_self_registered_public_clients($sandbox);
+    } while (($sandbox['#finished'] ?? 0) < 1);
+    $this->assertSame('Self-registered public clients that now require PKCE: 52.', $message);
+    $this->assertSame([], array_filter($sandbox, 'is_array'));
+
+    $state = function (Consumer $consumer): array {
+      $consumer = $this->loadConsumer($consumer->id());
+      return [
+        array_column($consumer->get('grant_types')->getValue(), 'value'),
+        $consumer->isPublished(),
+        (bool) $consumer->get('pkce')->value,
+      ];
+    };
+    // A confidential client authenticates with its secret, so it needs no PKCE.
+    $this->assertSame([
+      'mixed' => [['authorization_code'], TRUE, TRUE],
+      'device-only' => [[$device_grant], FALSE, FALSE],
+      'manual' => [[$device_grant], TRUE, FALSE],
+    ], array_map($state, ['mixed' => $mixed, 'device-only' => $device_only, 'manual' => $manual]));
+    $this->assertSame([], array_filter(Consumer::loadMultiple($batch), static fn (Consumer $consumer): bool => !(bool) $consumer->get('pkce')->value));
+    $this->assertCount(2, Oauth2Token::loadMultiple($access_tokens));
+    $this->assertTrue($tokens->validateRegistrationAccessToken('mixed', $registration_token));
+    // Detach the logger that expects exactly one call.
+    $this->resetContainer();
   }
 
   /**

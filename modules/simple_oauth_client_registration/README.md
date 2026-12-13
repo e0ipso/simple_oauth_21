@@ -110,7 +110,7 @@ Configure **Grant types that registration accepts** on the settings page at `/ad
 - **Installed default**: `[authorization_code, refresh_token, client_credentials]`
 - **Configuration key**: `simple_oauth_client_registration.settings.allowed_grant_types`
 - **Value**: A sequence of grant type IDs. The settings form offers the grant types of the installed grant plugins, except `implicit` and `password`.
-- **Scope**: Dynamic client registration only. The setting applies when a client registers and when a client updates its registration. It does not change existing clients or clients created through the administrative Consumer form.
+- **Scope**: Dynamic client registration only. The setting applies when a client registers and when a client updates its registration. A change of the setting does not change existing clients or clients created through the administrative Consumer form. A post-update applies the setting one time to the self-registered clients that exist when it runs. See [Upgrading](#upgrading).
 
 #### Behavior
 
@@ -143,6 +143,13 @@ Until the update runs, registration accepts only `authorization_code`, `refresh_
 
 1. Run `drush updatedb` immediately after you deploy the new code.
 2. Review the list on the settings page. The update keeps every installed grant type. Clear each grant type that self-registered clients must not get.
+
+After the hook updates, two post-updates change the self-registered clients that exist. They do not change a client with the `manual` registration type. They write the consumer tables directly, because an entity save of a consumer deletes its access tokens. Each changed client keeps its tokens and its registration access token.
+
+- `simple_oauth_client_registration_post_update_restrict_self_registered_grant_types` removes each grant type that `allowed_grant_types` does not list. A client that has none of the listed grant types keeps its grant types and is disabled. For each disabled client, the server logs a warning in the `simple_oauth_client_registration` channel. Review the client before you enable it again.
+- `simple_oauth_client_registration_post_update_require_pkce_for_self_registered_public_clients` turns on "Use PKCE?" for each self-registered public client. Such a client must then send a code challenge.
+
+The post-updates use the list as it is when they run. On a site without the setting, update 10004 runs first and lists each installed grant plugin, so existing clients keep the grant types of the installed modules. To remove such a grant type from existing clients, set `allowed_grant_types` with Drush before you run `drush updatedb`. Update 10004 then keeps your list. A later change of the setting does not change existing clients.
 
 ### Default grant types
 
