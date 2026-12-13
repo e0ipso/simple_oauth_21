@@ -240,6 +240,7 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     $this->doIntrospectionPreservesIssuedClientIdentity();
     $this->doIntrospectionRequestErrors();
     $this->doIntrospectionInactiveTokens();
+    $this->doIntrospectionInactivePrincipals();
     $this->doIntrospectionResponseFormat();
     $this->doRevocationLifecycle();
     $this->doGlobalPkceEnforcement();
@@ -901,6 +902,59 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
   protected function doIntrospectionInactiveTokens(): void {
     $this->assertSame(['active' => FALSE], $this->introspect($this->expiredToken, $this->user1AuthToken), 'Expired token returns active: false');
     $this->assertSame(['active' => FALSE], $this->introspect($this->revokedToken, $this->user1AuthToken), 'Revoked token returns active: false');
+  }
+
+  /**
+   * Tests that tokens of blocked or disabled principals are inactive.
+   *
+   * A save of a user or a consumer deletes its access tokens, but it keeps its
+   * refresh tokens. A deletion of a user also deletes its refresh tokens.
+   *
+   * Needs: the authenticated role with 'grant simple_oauth codes' and
+   *   'access content'.
+   * Leaves: a blocked user, the disabled consumer 'disabled-client', the
+   *   consumer 'client-credentials-client' and an anonymous browser session.
+   */
+  protected function doIntrospectionInactivePrincipals(): void {
+    // User 1 can introspect the tokens of all users and clients.
+    [, $caller] = $this->issueToken($this->testClient, $this->testClientSecret);
+    $introspect = fn (string $value): array => $this->introspect($value, $caller);
+    $blocked = $this->drupalCreateUser();
+    $disabled = Consumer::create([
+      'label' => 'Disabled client',
+      'client_id' => 'disabled-client',
+      'secret' => 'disabled-client-secret',
+      'confidential' => TRUE,
+    ]);
+    $disabled->save();
+    $refresh_tokens = [
+      'blocked user' => $this->obtainTokensForUser($blocked)['refresh_token'],
+      'disabled consumer' => $this->issueToken($disabled, 'disabled-client-secret', 'refresh_token', clear_session: TRUE)[1],
+    ];
+    // Control: each refresh token is active before its principal changes.
+    $this->assertSame(array_fill_keys(array_keys($refresh_tokens), TRUE), array_map(fn (string $value): bool => $introspect($value)['active'], $refresh_tokens));
+
+    $blocked->block()->save();
+    $disabled->setUnpublished()->save();
+    $this->assertSame(array_fill_keys(array_keys($refresh_tokens), ['active' => FALSE]), array_map($introspect, $refresh_tokens));
+
+    // A token without a user acts as the default user of its consumer.
+    Consumer::create([
+      'label' => 'Client credentials client',
+      'client_id' => 'client-credentials-client',
+      'secret' => 'client-credentials-secret',
+      'confidential' => TRUE,
+      'user_id' => $this->drupalCreateUser()->id(),
+      'grant_types' => ['client_credentials'],
+      'scopes' => $this->client->get('scopes')->getValue(),
+    ])->save();
+    $response = $this->post($this->url, [
+      'grant_type' => 'client_credentials',
+      'client_id' => 'client-credentials-client',
+      'client_secret' => 'client-credentials-secret',
+      'scope' => $this->scope,
+    ]);
+    $this->assertTrue($introspect(Json::decode((string) $response->getBody())['access_token'])['active']);
   }
 
   /**

@@ -517,7 +517,10 @@ OAuth client ID as a string. `iss` is the introspection request's scheme and hos
 endpoint. Active refresh tokens also report `token_type: "Bearer"`.
 
 Unknown, malformed, tampered, expired, revoked and unauthorized target tokens all
-return HTTP 200 with only:
+return HTTP 200 with only the following body. The same applies to a token whose
+consumer is missing or disabled, and to a token whose user is missing or blocked.
+A token without a user, for example from the client credentials grant, uses the
+default user of its consumer:
 
 ```json
 { "active": false }

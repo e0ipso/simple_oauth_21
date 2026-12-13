@@ -383,6 +383,14 @@ Identifies authentication methods by:
 - **Content Type**: Correct JSON content type headers
 - **Security Headers**: Additional security headers as needed
 
+### Token Introspection
+
+The introspection endpoint returns `{"active": false}` for a token that is
+unknown, expired or revoked, and for a token whose consumer is missing or
+disabled or whose user is missing or blocked. A token without a user, for
+example from the client credentials grant, uses the default user of its
+consumer. These rules apply to access tokens and to refresh tokens.
+
 ### Production Security Checklist
 
 - [ ] HTTPS enforced for metadata endpoint
