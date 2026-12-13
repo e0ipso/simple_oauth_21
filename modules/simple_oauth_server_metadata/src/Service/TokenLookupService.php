@@ -68,6 +68,12 @@ final class TokenLookupService {
     $scope = NULL;
     $issuer = NULL;
     if (substr_count($token_value, '.') === 2) {
+      // The resource server trims the header value, but the parser below reads
+      // the exact value. A value with surrounding white space is not a token
+      // that was issued, so it counts as an unknown token.
+      if ($token_value !== trim($token_value)) {
+        return NULL;
+      }
       $request = Request::create('/');
       $request->headers->set('Authorization', 'Bearer ' . $token_value);
       try {

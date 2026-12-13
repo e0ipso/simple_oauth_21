@@ -369,6 +369,7 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
     $this->helperBypassPermissionAllowsRevokingAnyToken();
     $this->helperOwnershipValidationPreventsUnauthorizedRevocation();
     $this->helperNonExistentTokenReturnsSuccess();
+    $this->helperTokenWithWhiteSpaceReturnsSuccess();
     $this->helperIdempotentRevocation();
     $this->helperTokenTypeHintParameter();
     $this->helperRefreshTokenRevocation();
@@ -1233,6 +1234,40 @@ final class ServerMetadataFunctionalTest extends BrowserTestBase {
 
     // RFC 7009: Should return 200 even for non-existent tokens (privacy).
     $this->assertEquals(200, $response->getStatusCode());
+  }
+
+  /**
+   * Tests that a valid token with surrounding white space is unknown.
+   */
+  protected function helperTokenWithWhiteSpaceReturnsSuccess(): void {
+    [$token, $token_value] = $this->issueToken($this->testClient, $this->clientSecret);
+    $credentials = base64_encode('test_client_id:' . $this->clientSecret);
+    $storage = \Drupal::entityTypeManager()->getStorage('oauth2_token');
+
+    foreach ([$token_value . ' ', ' ' . $token_value] as $padded_value) {
+      $response = $this->postRevocationRequest([
+        'token' => $padded_value,
+      ], [
+        'Authorization' => 'Basic ' . $credentials,
+      ]);
+      $this->assertSame(200, $response->getStatusCode());
+      $storage->resetCache([$token->id()]);
+      $reloaded = $storage->load($token->id());
+      $this->assertInstanceOf(Oauth2TokenInterface::class, $reloaded);
+      $this->assertFalse($reloaded->isRevoked());
+    }
+
+    // The exact value still revokes the token.
+    $response = $this->postRevocationRequest([
+      'token' => $token_value,
+    ], [
+      'Authorization' => 'Basic ' . $credentials,
+    ]);
+    $this->assertSame(200, $response->getStatusCode());
+    $storage->resetCache([$token->id()]);
+    $reloaded = $storage->load($token->id());
+    $this->assertInstanceOf(Oauth2TokenInterface::class, $reloaded);
+    $this->assertTrue($reloaded->isRevoked());
   }
 
   /**
