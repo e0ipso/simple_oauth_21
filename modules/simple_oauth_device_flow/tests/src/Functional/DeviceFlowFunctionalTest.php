@@ -11,6 +11,7 @@ use Drupal\simple_oauth_device_flow\Entity\DeviceCode;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\simple_oauth\Functional\SimpleOauthTestTrait;
 use Drupal\user\Entity\User;
+use Drupal\user\UserInterface;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\RequestOptions;
 use PHPUnit\Framework\Attributes\Group;
@@ -19,9 +20,9 @@ use Psr\Http\Message\ResponseInterface;
 /**
  * Functional tests for RFC 8628 OAuth 2.0 Device Authorization Grant.
  *
- * All scenarios share one site. Each helper that submits user codes logs in
- * its own user, because failed verifications count against a per-user flood
- * limit. Helpers that change the device flow settings restore them.
+ * All scenarios share one site. Helpers that verify device codes reuse one
+ * authenticated user and clear the verification flood table after failed
+ * attempts. Helpers that change the device flow settings restore them.
  */
 #[Group('simple_oauth_device_flow')]
 #[Group('functional')]
@@ -82,6 +83,13 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
   protected User $testUser;
 
   /**
+   * Authenticated user reused across device verification helpers.
+   *
+   * @var \Drupal\user\UserInterface
+   */
+  private UserInterface $deviceUser;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -90,10 +98,6 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     // Set up HTTP client with base URI for test environment.
     $this->httpClient = $this->container->get('http_client_factory')
       ->fromOptions(['base_uri' => $this->baseUrl]);
-
-    // Clear caches to ensure entity types are properly discovered.
-    drupal_flush_all_caches();
-    $this->container = \Drupal::getContainer();
 
     // Set up OAuth keys for testing.
     $this->setUpKeys();
@@ -218,7 +222,8 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $this->assertSame(400, $pending->getStatusCode());
     $this->assertSame('authorization_pending', Json::decode((string) $pending->getBody())['error']);
 
-    $this->drupalLogin($this->drupalCreateUser());
+    $this->deviceUser = $this->drupalCreateUser();
+    $this->drupalLogin($this->deviceUser);
     $this->drupalGet('/oauth/device');
     $this->reviewAndAuthorize(['user_code' => $data['user_code']]);
 
@@ -253,26 +258,25 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
   /**
    * Rejects an unknown user code on the verification form.
    *
-   * Needs: nothing from earlier helpers.
-   * Leaves: a new user logged in, with one failed verification attempt.
+   * Needs: $this->deviceUser logged in (doApprovedCodeIsRedeemedOnce()).
+   * Leaves: $this->deviceUser logged in with the verification flood cleared.
    */
   protected function doInvalidUserCodeIsRejected(): void {
-    $this->drupalLogin($this->drupalCreateUser());
     $this->drupalGet('/oauth/device');
     $this->submitForm(['user_code' => 'INVALID_CODE'], 'Review request');
     $this->assertSession()->pageTextContains('Invalid user code');
+    $this->clearVerificationFlood();
   }
 
   /**
    * Keeps a denied code denied through polling and a new approval attempt.
    *
-   * Needs: the public test consumer and the installed settings.
-   * Leaves: a new user logged in, with one denied device code.
+   * Needs: the public test consumer, the installed settings, and
+   *   $this->deviceUser logged in.
+   * Leaves: $this->deviceUser logged in, with one denied device code.
    */
   protected function doDenialIsTerminal(): void {
     $data = $this->requestDeviceAuthorization();
-    $user = $this->drupalCreateUser();
-    $this->drupalLogin($user);
     $this->drupalGet('/oauth/device');
     $this->submitForm(['user_code' => $data['user_code']], 'Review request');
     $this->submitForm([], 'Deny Access');
@@ -280,7 +284,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
 
     $denied = $this->loadDeviceCode($data['device_code']);
     $this->assertFalse($denied->getUserApproved());
-    $this->assertSame((string) $user->id(), $denied->getUserIdentifier());
+    $this->assertSame((string) $this->deviceUser->id(), $denied->getUserIdentifier());
 
     $poll = $this->pollToken($data['device_code']);
     $this->assertSame('access_denied', Json::decode((string) $poll->getBody())['error']);
@@ -294,8 +298,9 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
   /**
    * Keeps a revoked code revoked and its decision time unchanged.
    *
-   * Needs: the public test consumer and the installed settings.
-   * Leaves: a new user logged in, with one revoked device code.
+   * Needs: the public test consumer, the installed settings, and
+   *   $this->deviceUser logged in.
+   * Leaves: $this->deviceUser logged in, with one revoked device code.
    */
   protected function doRevocationIsTerminal(): void {
     $data = $this->requestDeviceAuthorization();
@@ -314,7 +319,6 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $reloaded = $this->loadDeviceCode($data['device_code']);
     $this->assertSame($decision_time, (int) $reloaded->get('authorized_at')->value);
 
-    $this->drupalLogin($this->drupalCreateUser());
     $this->drupalGet('/oauth/device');
     $this->submitForm(['user_code' => $data['user_code']], 'Review request');
     $this->assertSession()->pageTextContains('This device authorization is no longer available');
@@ -403,12 +407,13 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
   /**
    * Rejects the stored hash as a device code and accepts the raw code.
    *
-   * Needs: the public test consumer and the installed settings.
-   * Leaves: a new user logged in, with one redeemed device code and tokens.
+   * Needs: the public test consumer, the installed settings, and
+   *   $this->deviceUser logged in.
+   * Leaves: $this->deviceUser logged in, with one redeemed device code and
+   *   tokens.
    */
   protected function doStoredHashCannotRedeemCode(): void {
     $data = $this->requestDeviceAuthorization();
-    $this->drupalLogin($this->drupalCreateUser());
     $this->drupalGet('/oauth/device');
     $this->reviewAndAuthorize(['user_code' => $data['user_code']]);
 
@@ -452,13 +457,12 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
   /**
    * Accepts pending codes after the generation policy changes.
    *
-   * The helper logs in a new user, because it lowers the attempt limit to one
-   * and a user with an earlier failed verification would be blocked.
-   *
-   * Needs: the installed settings.
-   * Leaves: a new user logged in. The settings are restored.
+   * Needs: the installed settings and $this->deviceUser logged in with a clear
+   *   verification flood table.
+   * Leaves: $this->deviceUser logged in. The settings are restored.
    */
   protected function doPendingCodesSurvivePolicyChanges(): void {
+    $this->clearVerificationFlood();
     $config = $this->config('simple_oauth_device_flow.settings');
     $initial = $config->getRawData();
     $first = $this->requestDeviceAuthorization();
@@ -466,8 +470,6 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $config->set('user_code_length', 11)->set('user_code_charset', '0123456789')
       ->set('user_code_format', 'XXXXXXXXXXX')->set('device_code_lifetime', 7200)
       ->set('max_authorization_attempts', 10)->save();
-    $user = $this->drupalCreateUser();
-    $this->drupalLogin($user);
     $this->drupalGet('/oauth/device');
     $this->submitForm(['user_code' => strtolower(str_replace('-', '', $first['user_code']))], 'Review request');
     $this->assertSession()->pageTextContains('Test Device Client');
@@ -486,7 +488,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $this->assertSame('server_error', Json::decode((string) $response->getBody())['error']);
     $this->assertSame($before, $this->countDeviceCodes());
     $this->submitForm([], 'Authorize Device');
-    $this->assertSame((string) $user->id(), $this->loadDeviceCode($first['device_code'])->getUserIdentifier());
+    $this->assertSame((string) $this->deviceUser->id(), $this->loadDeviceCode($first['device_code'])->getUserIdentifier());
     $this->assertNull($this->loadDeviceCode($second['device_code'])->getUserIdentifier());
 
     $this->drupalGet('/oauth/device');
@@ -494,7 +496,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $this->submitForm([], 'Deny Access');
     $denied = $this->loadDeviceCode($second['device_code']);
     $this->assertFalse($denied->getUserApproved());
-    $this->assertSame((string) $user->id(), $denied->getUserIdentifier());
+    $this->assertSame((string) $this->deviceUser->id(), $denied->getUserIdentifier());
 
     $config->setData($initial)->save();
   }
@@ -636,6 +638,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
    */
   protected function doInvalidVerificationDestinationsDoNotIssueCodes(): void {
     $config = $this->config('simple_oauth_device_flow.settings');
+    $this->drupalGet(self::SETTINGS_PATH);
     foreach ([
       'https://example.com/device',
       '//example.com/device',
@@ -651,7 +654,6 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
       '/user/login',
       '/oauth/device_authorization',
     ] as $invalid) {
-      $this->drupalGet(self::SETTINGS_PATH);
       $this->submitForm(['verification_uri' => $invalid], 'Save configuration');
       $this->assertSession()->pageTextNotContains('The configuration options have been saved');
       // Imported configuration skips the form validation.
@@ -701,6 +703,16 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     }
     finally {
       $settings->set('polling_interval', $original_interval)->save();
+    }
+  }
+
+  /**
+   * Clears recorded verification flood entries so helpers can reuse one user.
+   */
+  private function clearVerificationFlood(): void {
+    $database = $this->container->get('database');
+    if ($database->schema()->tableExists('flood')) {
+      $database->truncate('flood')->execute();
     }
   }
 

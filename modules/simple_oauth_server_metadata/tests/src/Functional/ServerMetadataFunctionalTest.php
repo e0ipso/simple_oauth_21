@@ -6,6 +6,7 @@ namespace Drupal\Tests\simple_oauth_server_metadata\Functional;
 
 use Drupal\Component\Serialization\Json;
 use Drupal\consumers\Entity\Consumer;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Url;
 use Drupal\language\Entity\ConfigurableLanguage;
 use Drupal\simple_oauth\Entity\Oauth2Scope;
@@ -15,6 +16,7 @@ use Drupal\Tests\simple_oauth\Functional\TokenBearerFunctionalTestBase;
 use Drupal\user\Entity\Role;
 use Drupal\user\RoleInterface;
 use Drupal\user\UserInterface;
+use GuzzleHttp\Cookie\CookieJar;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Token\Parser;
 use Lcobucci\JWT\UnencryptedToken;
@@ -92,6 +94,20 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
   private string $testTokenValue;
 
   /**
+   * An active access token reused across negative revocation checks.
+   *
+   * @var \Drupal\simple_oauth\Entity\Oauth2TokenInterface
+   */
+  private Oauth2TokenInterface $unrevokedToken;
+
+  /**
+   * The issued credential of the unrevoked token entity.
+   *
+   * @var string
+   */
+  private string $unrevokedTokenValue;
+
+  /**
    * The scope that issueToken() grants.
    *
    * @var \Drupal\simple_oauth\Entity\Oauth2Scope
@@ -157,17 +173,6 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
       'administer simple_oauth entities',
     ]);
 
-    $this->testClientSecret = 'test_client_secret_12345';
-    $this->testClient = Consumer::create([
-      'label' => 'Test Confidential Client',
-      'client_id' => 'test_client_id',
-      'secret' => $this->testClientSecret,
-      'is_default' => FALSE,
-      'confidential' => TRUE,
-    ]);
-    $this->testClient->save();
-
-    // Issue real credentials rather than persisting synthetic identifiers.
     $this->revocationScope = Oauth2Scope::create([
       'name' => 'metadata:revocation',
       'description' => 'Access for metadata revocation tests',
@@ -177,7 +182,26 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
       'granularity_configuration' => ['permission' => 'access content'],
     ]);
     $this->revocationScope->save();
-    [$this->testToken, $this->testTokenValue] = $this->issueToken($this->testClient, $this->testClientSecret);
+
+    $redirect_uri = $this->getAbsoluteUrl('/.well-known/oauth-authorization-server');
+    $this->testClientSecret = 'test_client_secret_12345';
+    $this->testClient = Consumer::create([
+      'label' => 'Test Confidential Client',
+      'client_id' => 'test_client_id',
+      'secret' => $this->testClientSecret,
+      'is_default' => FALSE,
+      'confidential' => TRUE,
+      'remember_approval' => TRUE,
+      'grant_types' => ['authorization_code', 'refresh_token'],
+      'redirect' => [$redirect_uri],
+      'scopes' => [$this->revocationScope->id()],
+    ]);
+    $this->testClient->save();
+
+    $this->client->set('remember_approval', TRUE)->save();
+
+    // Issue real credentials rather than persisting synthetic identifiers.
+    [$this->testToken, $this->testTokenValue] = $this->issueToken($this->testClient, $this->testClientSecret, clear_session: TRUE);
 
     $this->config('simple_oauth_server_metadata.settings')
       ->set('service_documentation', 'https://example.com/docs')
@@ -187,7 +211,6 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     $this->config('simple_oauth.settings')
       ->set('disable_openid_connect', FALSE)
       ->save();
-    drupal_flush_all_caches();
   }
 
   /**
@@ -266,7 +289,6 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
       ->set('additional_signing_algorithms', ['ES256', 'PS256'])
       ->set('ui_locales_supported', ['en-US', 'es-ES'])
       ->save();
-    drupal_flush_all_caches();
 
     $this->drupalGet('/.well-known/openid-configuration');
     $metadata = Json::decode($this->getSession()->getPage()->getContent());
@@ -406,30 +428,30 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
    * Tests that a wrong client secret is rejected.
    *
    * Needs: the test client.
-   * Leaves: Nothing that later helpers use.
+   * Leaves: an active token in $this->unrevokedToken and
+   *   $this->unrevokedTokenValue.
    */
   protected function doRevocationRejectsInvalidCredentials(): void {
-    [$token, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
+    [$this->unrevokedToken, $this->unrevokedTokenValue] = $this->issueToken($this->testClient, $this->testClientSecret);
     $response = $this->postRevocationRequest([
-      'token' => $token_value,
+      'token' => $this->unrevokedTokenValue,
     ], ['Authorization' => 'Basic ' . base64_encode('test_client_id:wrong_secret')]);
     $this->assertSame(401, $response->getStatusCode());
     $this->assertSame('invalid_client', Json::decode((string) $response->getBody())['error']);
-    $this->assertTokenRevoked($token, FALSE, 'Token should not be revoked when authentication fails');
+    $this->assertTokenRevoked($this->unrevokedToken, FALSE, 'Token should not be revoked when authentication fails');
   }
 
   /**
    * Tests that a request without client credentials is rejected.
    *
-   * Needs: the test client.
-   * Leaves: Nothing that later helpers use.
+   * Needs: the active token from doRevocationRejectsInvalidCredentials().
+   * Leaves: that token still active.
    */
   protected function doRevocationRejectsMissingCredentials(): void {
-    [$token, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
-    $response = $this->postRevocationRequest(['token' => $token_value]);
+    $response = $this->postRevocationRequest(['token' => $this->unrevokedTokenValue]);
     $this->assertSame(401, $response->getStatusCode());
     $this->assertSame('invalid_client', Json::decode((string) $response->getBody())['error']);
-    $this->assertTokenRevoked($token, FALSE);
+    $this->assertTokenRevoked($this->unrevokedToken, FALSE);
   }
 
   /**
@@ -449,33 +471,31 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
   /**
    * Tests that a valid token with surrounding white space is unknown.
    *
-   * Needs: the test client.
-   * Leaves: Nothing that later helpers use.
+   * Needs: the active token from doRevocationRejectsInvalidCredentials().
+   * Leaves: that token revoked.
    */
   protected function doRevocationIgnoresPaddedToken(): void {
-    [$token, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
-    foreach ([$token_value . ' ', ' ' . $token_value] as $padded_value) {
+    foreach ([$this->unrevokedTokenValue . ' ', ' ' . $this->unrevokedTokenValue] as $padded_value) {
       $response = $this->postRevocationRequest(['token' => $padded_value], $this->basicAuthHeader());
       $this->assertSame(200, $response->getStatusCode());
-      $this->assertTokenRevoked($token, FALSE);
+      $this->assertTokenRevoked($this->unrevokedToken, FALSE);
     }
 
     // The exact value still revokes the token.
-    $response = $this->postRevocationRequest(['token' => $token_value], $this->basicAuthHeader());
+    $response = $this->postRevocationRequest(['token' => $this->unrevokedTokenValue], $this->basicAuthHeader());
     $this->assertSame(200, $response->getStatusCode());
-    $this->assertTokenRevoked($token, TRUE);
+    $this->assertTokenRevoked($this->unrevokedToken, TRUE);
   }
 
   /**
    * Tests that the revocation of a revoked token succeeds.
    *
-   * Needs: the test client.
+   * Needs: the revoked token from doRevocationIgnoresPaddedToken().
    * Leaves: Nothing that later helpers use.
    */
   protected function doRevocationIsIdempotent(): void {
-    [, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
     foreach (['first', 'second'] as $attempt) {
-      $response = $this->postRevocationRequest(['token' => $token_value], $this->basicAuthHeader());
+      $response = $this->postRevocationRequest(['token' => $this->unrevokedTokenValue], $this->basicAuthHeader());
       $this->assertSame(200, $response->getStatusCode(), "Case '$attempt revocation'");
     }
   }
@@ -553,7 +573,6 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
       ->set('resource_documentation', 'https://example.com/original-docs')
       ->set('resource_policy_uri', 'https://example.com/original-policy')
       ->save();
-    drupal_flush_all_caches();
 
     $this->drupalGet('/.well-known/oauth-protected-resource');
     $this->assertSession()->statusCodeEquals(200);
@@ -565,7 +584,6 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
       ->set('resource_documentation', '')
       ->set('resource_policy_uri', '')
       ->save();
-    drupal_flush_all_caches();
   }
 
   /**
@@ -672,61 +690,62 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
    * Tests that session bypass of token ownership needs a valid CSRF header.
    *
    * Needs: the test client.
-   * Leaves: the consumer 'public-revoker' and a user with bypass permission
-   *   logged in.
+   * Leaves: the consumer 'public-revoker' and the root user logged in.
    */
   protected function doSessionAuthorizedRevocation(): void {
     $public_client = Consumer::create([
       'label' => 'Public revoker',
       'client_id' => 'public-revoker',
       'confidential' => FALSE,
+      'remember_approval' => TRUE,
     ]);
     $public_client->save();
     $privileged = $this->createUser(['bypass token revocation restrictions']);
     $ordinary = $this->createUser([]);
+
+    $this->ensureLoggedIn($privileged);
+    $privileged_csrf = $this->drupalGet('/session/token');
+    $this->getSession()->setCookie('SIMPLETEST_USER_AGENT', drupal_generate_test_ua($this->databasePrefix));
+    $privileged_cookies = $this->getSessionCookies();
+
+    $this->ensureLoggedIn($ordinary);
+    $ordinary_csrf = $this->drupalGet('/session/token');
+    $this->getSession()->setCookie('SIMPLETEST_USER_AGENT', drupal_generate_test_ua($this->databasePrefix));
+    $ordinary_cookies = $this->getSessionCookies();
+
     foreach (['access_token', 'refresh_token'] as $type) {
       [$foreign, $value] = $this->issueToken($this->testClient, $this->testClientSecret, $type);
-      $this->drupalLogin($privileged);
       foreach ([[], ['X-CSRF-Token' => 'invalid']] as $headers) {
         $response = $this->postRevocationRequest([
           'client_id' => $public_client->getClientId(),
           'token' => $value,
-        ], $headers);
+        ], $headers, $privileged_cookies);
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame('', (string) $response->getBody());
         $this->assertTokenRevoked($foreign, FALSE, 'Session permission requires a valid CSRF header.');
       }
       // Even a valid session token cannot grant a missing permission.
-      $this->getSession()->restart();
-      $this->loggedInUser = FALSE;
-      $this->drupalLogin($ordinary);
       $response = $this->postRevocationRequest([
         'client_id' => $public_client->getClientId(),
         'token' => $value,
-      ], ['X-CSRF-Token' => $this->drupalGet('/session/token')]);
+      ], ['X-CSRF-Token' => $ordinary_csrf], $ordinary_cookies);
       $this->assertSame(200, $response->getStatusCode());
       $this->assertTokenRevoked($foreign, FALSE);
 
-      $this->getSession()->restart();
-      $this->loggedInUser = FALSE;
-      $this->drupalLogin($privileged);
       $response = $this->postRevocationRequest([
         'client_id' => $public_client->getClientId(),
         'token' => $value,
-      ], ['X-CSRF-Token' => $this->drupalGet('/session/token')]);
+      ], ['X-CSRF-Token' => $privileged_csrf], $privileged_cookies);
       $this->assertSame(200, $response->getStatusCode());
       $this->assertTokenRevoked($foreign, TRUE);
 
       // Ownership needs no session authority, even with an admin cookie.
       foreach ([FALSE, TRUE] as $cookie) {
         [$owned, $owned_value] = $this->issueToken($public_client, NULL, $type);
-        if ($cookie) {
-          $this->drupalLogin($privileged);
-        }
         $response = $this->postRevocationRequest([
           'client_id' => $public_client->getClientId(),
           'token' => $owned_value,
-        ]);
+        ], [], $cookie ? $privileged_cookies : NULL);
         $this->assertSame(200, $response->getStatusCode());
         $this->assertTokenRevoked($owned, TRUE);
       }
@@ -972,7 +991,7 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
    *   browser session.
    */
   protected function doGlobalPkceEnforcement(): void {
-    $this->drupalLogin($this->user);
+    $this->ensureLoggedIn($this->user);
     foreach ([TRUE, FALSE] as $confidential) {
       $case = $confidential ? "Case 'confidential client'" : "Case 'public client'";
       $this->client->set('confidential', $confidential)->set('pkce', FALSE)->save();
@@ -1001,6 +1020,7 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
       $this->assertSame(400, $failed['_status'], "Case '$enforcement'");
       $this->assertSame('invalid_grant', $failed['error'], "Case '$enforcement'");
     }
+    $this->clearBrowserSession();
   }
 
   /**
@@ -1010,11 +1030,11 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
    * present.
    *
    * Needs: OpenID Connect enabled.
-   * Leaves: the language module (and Redirect, if present) installed, French
-   *   added, and URL prefixes for every language.
+   * Leaves: the language and page_cache modules (and Redirect, if present)
+   *   installed, French added, and URL prefixes for every language.
    */
   protected function doLanguageNeutralDiscovery(): void {
-    $modules = ['language'];
+    $modules = ['language', 'page_cache'];
     $has_redirect = $this->container->get('extension.list.module')->exists('redirect');
     if ($has_redirect) {
       $modules[] = 'redirect';
@@ -1032,7 +1052,7 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
       $this->config('redirect.settings')->set('route_normalizer_enabled', TRUE)->save();
     }
     drupal_flush_all_caches();
-    $this->rebuildContainer();
+    $this->container = \Drupal::getContainer();
 
     // Verify that normalization is active for an ordinary unprefixed route.
     if ($has_redirect) {
@@ -1077,12 +1097,11 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
   /**
    * Tests that cached discovery errors invalidate when OpenID Connect changes.
    *
-   * Needs: an anonymous browser session and OpenID Connect enabled.
-   * Leaves: page_cache installed and OpenID Connect disabled.
+   * Needs: an anonymous browser session, page_cache installed
+   *   (doLanguageNeutralDiscovery()), and OpenID Connect enabled.
+   * Leaves: OpenID Connect disabled.
    */
   protected function doDisabledDiscoveryCacheInvalidation(): void {
-    $this->container->get('module_installer')->install(['page_cache']);
-    $this->rebuildContainer();
     $this->config('simple_oauth.settings')->set('disable_openid_connect', TRUE)->save();
     $path = '/.well-known/openid-configuration';
     $this->drupalGet($path);
@@ -1182,28 +1201,49 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
   }
 
   /**
-   * Sends a POST request to the revocation endpoint with session cookies.
+   * Sends a POST request to the revocation endpoint.
    *
    * @param array $form_data
    *   The form data to POST.
    * @param array $headers
    *   Optional HTTP headers.
+   * @param \GuzzleHttp\Cookie\CookieJar|null $cookies
+   *   Optional session cookies. NULL sends a stateless request without cookies.
    *
    * @return \Psr\Http\Message\ResponseInterface
    *   The response object.
    */
-  private function postRevocationRequest(array $form_data = [], array $headers = []): ResponseInterface {
-    $this->getSession()->setCookie('SIMPLETEST_USER_AGENT', drupal_generate_test_ua($this->databasePrefix));
+  private function postRevocationRequest(array $form_data = [], array $headers = [], ?CookieJar $cookies = NULL): ResponseInterface {
     $options = [
       'form_params' => $form_data,
       'http_errors' => FALSE,
-      // Session cookies carry Drupal user authentication.
-      'cookies' => $this->getSessionCookies(),
+      'cookies' => $cookies ?? new CookieJar(),
+      'headers' => ['User-Agent' => drupal_generate_test_ua($this->databasePrefix)] + $headers,
     ];
-    if ($headers !== []) {
-      $options['headers'] = $headers;
-    }
     return $this->container->get('http_client')->request('POST', $this->getAbsoluteUrl('/oauth/revoke'), $options);
+  }
+
+  /**
+   * Ensures the given user is logged into the browser session.
+   *
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The user to log in.
+   */
+  private function ensureLoggedIn(AccountInterface $account): void {
+    if ($this->loggedInUser instanceof AccountInterface && (string) $this->loggedInUser->id() === (string) $account->id()) {
+      return;
+    }
+    $this->clearBrowserSession();
+    $this->drupalLogin($account);
+  }
+
+  /**
+   * Clears browser authentication without revoking previously issued tokens.
+   */
+  private function clearBrowserSession(): void {
+    $this->getSession()->setRequestHeader('Authorization', '');
+    $this->getSession()->restart();
+    $this->loggedInUser = FALSE;
   }
 
   /**
@@ -1219,6 +1259,8 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
    *   The authorizing user, or NULL to use the root user.
    * @param string[]|null $scope_names
    *   Requested scopes, or NULL to use the revocation test scope.
+   * @param bool $clear_session
+   *   Whether to clear the browser session after issuing the token.
    *
    * @return array{0: \Drupal\simple_oauth\Entity\Oauth2TokenInterface, 1: string, 2: array}
    *   The persisted token, its credential, and the complete token response.
@@ -1226,17 +1268,26 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
    * @throws \GuzzleHttp\Exception\GuzzleException
    *   If an HTTP request cannot be completed.
    */
-  private function issueToken(Consumer $client, ?string $client_secret = NULL, string $token_type = 'access_token', ?UserInterface $owner = NULL, ?array $scope_names = NULL): array {
+  private function issueToken(Consumer $client, ?string $client_secret = NULL, string $token_type = 'access_token', ?UserInterface $owner = NULL, ?array $scope_names = NULL, bool $clear_session = FALSE): array {
     $redirect_uri = $this->getAbsoluteUrl('/.well-known/oauth-authorization-server');
-    $client->set('grant_types', ['authorization_code', 'refresh_token']);
-    $client->set('redirect', [$redirect_uri]);
-    $client->set('scopes', [$this->revocationScope->id()]);
-    $client->save();
+    $expected_grants = [
+      ['value' => 'authorization_code'],
+      ['value' => 'refresh_token'],
+    ];
+    $expected_redirect = [['value' => $redirect_uri]];
+    $expected_scopes = [['scope_id' => $this->revocationScope->id()]];
+    if (
+      $client->get('grant_types')->getValue() !== $expected_grants
+      || $client->get('redirect')->getValue() !== $expected_redirect
+      || $client->get('scopes')->getValue() !== $expected_scopes
+    ) {
+      $client->set('grant_types', ['authorization_code', 'refresh_token']);
+      $client->set('redirect', [$redirect_uri]);
+      $client->set('scopes', [$this->revocationScope->id()]);
+      $client->save();
+    }
 
-    // Clear browser authentication without revoking previously issued tokens.
-    $this->getSession()->restart();
-    $this->loggedInUser = FALSE;
-    $this->drupalLogin($owner ?? $this->rootUser);
+    $this->ensureLoggedIn($owner ?? $this->rootUser);
     $verifier = str_repeat('m', 64);
     $this->drupalGet(Url::fromRoute('oauth2_token.authorize'), [
       'query' => [
@@ -1272,8 +1323,9 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     $this->assertIsArray($resolved);
     $token = $resolved['token'];
     $this->assertFalse($token->isRevoked());
-    $this->getSession()->restart();
-    $this->loggedInUser = FALSE;
+    if ($clear_session) {
+      $this->clearBrowserSession();
+    }
     return [$token, $tokens[$token_type], $tokens];
   }
 
@@ -1295,11 +1347,8 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
    *   If an HTTP request cannot be completed.
    */
   private function obtainTokensForUser(UserInterface $user, ?string $token_verifier = NULL, bool $allow_failure = FALSE): array {
-    // Remove bearer headers and cookies without revoking existing tokens.
     $this->getSession()->setRequestHeader('Authorization', '');
-    $this->getSession()->restart();
-    $this->loggedInUser = FALSE;
-    $this->drupalLogin($user);
+    $this->ensureLoggedIn($user);
 
     $verifier = str_repeat('x', 64);
     $this->drupalGet(Url::fromRoute('oauth2_token.authorize'), [
@@ -1332,10 +1381,6 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
       $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
     }
     $parsed_response = Json::decode((string) $response->getBody());
-
-    // Clear browser authentication without revoking the issued tokens.
-    $this->getSession()->restart();
-    $this->loggedInUser = FALSE;
 
     return $allow_failure ? $parsed_response + ['_status' => $response->getStatusCode()] : $parsed_response;
   }

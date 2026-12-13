@@ -18,7 +18,7 @@ env:
   SIMPLETEST_DB: 'mysql://drupal:drupal@127.0.0.1:3306/drupal'
   SIMPLETEST_BASE_URL: 'http://127.0.0.1:8080'
   BROWSERTEST_OUTPUT_DIRECTORY: 'web/sites/simpletest/browser_output'
-  MINK_DRIVER_ARGS_WEBDRIVER: '["chrome", {"browserName":"chrome","goog:chromeOptions":{"args":["--disable-gpu","--headless","--no-sandbox","--disable-dev-shm-usage"]}}, "http://127.0.0.1:9515"]'
+  BROWSERTEST_OUTPUT_VERBOSE: 'false'
   SYMFONY_DEPRECATIONS_HELPER: 'ignoreFile=${{ github.workspace }}/drupal-root/.deprecation-ignore.txt'
   # Increase test timeouts for CI environment
   PHPUNIT_TIMEOUT: '300'
@@ -83,10 +83,11 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs /var/lib/mysql:rw,size=1g
           --health-cmd="mysqladmin ping -h localhost --silent"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
+          --health-interval=2s
+          --health-timeout=3s
+          --health-retries=15
 
     steps:
       - name: Setup PHP
@@ -98,6 +99,7 @@ jobs:
           coverage: none
 
       - name: Setup Node.js
+        if: matrix.drupal-core == '11-dev'
         uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -132,12 +134,18 @@ jobs:
         working-directory: ${{ env.DRUPAL_ROOT }}
         run: |
           composer config platform.php ${{ matrix.php-version }}
+          composer config --no-plugins allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
 
           composer --no-interaction config minimum-stability dev
 
+          CODER_PACKAGE=""
+          if [ "${{ matrix.drupal-core }}" = "11" ]; then
+            CODER_PACKAGE="drupal/coder:^8"
+          fi
+
           composer require --no-interaction --no-progress --with-all-dependencies \
             "drupal/core-dev:${{ matrix.core-requirement }}" \
-            drupal/coder \
+            ${CODER_PACKAGE} \
             "drush/drush:${{ matrix.drush }}" \
             "phpstan/phpstan:${{ matrix.phpstan }}" \
             "mglaman/phpstan-drupal:${{ matrix.phpstan-drupal }}" \
@@ -151,24 +159,26 @@ jobs:
         with:
           path: ${{ env.DRUPAL_ROOT }}/${{ env.MODULE_PATH }}
 
-      - name: Setup module
-        working-directory: ${{ env.DRUPAL_ROOT }}/${{ env.MODULE_PATH }}
-        run: |
-          composer config --no-plugins allow-plugins.phpstan/extension-installer true
-          composer config vendor-dir "${{ github.workspace }}/module-vendor"
-          composer config repositories.drupal composer https://packages.drupal.org/8
-          # The parent project owns Drupal scaffold and runtime files.
-          composer config --no-plugins allow-plugins.drupal/core-composer-scaffold false
-          composer config --no-plugins allow-plugins.symfony/runtime false
-          composer --no-interaction --no-progress install
+      - name: Cache npm dependencies
+        if: matrix.drupal-core == '11-dev'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('**/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
 
-          npm install --include=dev
+      - name: Install Node.js dependencies (for Playwright)
+        if: matrix.drupal-core == '11-dev'
+        working-directory: ${{ env.DRUPAL_ROOT }}/${{ env.MODULE_PATH }}
+        run: npm install --include=dev
 
       - name: Run PHPCS
+        if: matrix.drupal-core == '11'
         working-directory: ${{ env.DRUPAL_ROOT }}/${{ env.MODULE_PATH }}
         run: |
           composer run-script syntax:check
-          php "${{ github.workspace }}/module-vendor/bin/phpcs" --ignore=vendor/*,node_modules/* --standard=Drupal,DrupalPractice --extensions=php,module/php,install/php,inc/php,yml .
+          php "${{ github.workspace }}/${{ env.DRUPAL_ROOT }}/vendor/bin/phpcs" --ignore=vendor/*,node_modules/* --standard=Drupal,DrupalPractice --extensions=php,module/php,install/php,inc/php,yml .
 
       - name: Run PHPStan
         working-directory: ${{ env.DRUPAL_ROOT }}
@@ -177,6 +187,7 @@ jobs:
             --configuration=${{ env.MODULE_PATH }}/phpstan.neon
 
       - name: Install Drupal
+        if: matrix.drupal-core == '11-dev'
         working-directory: ${{ env.DRUPAL_ROOT }}
         run: |
           vendor/bin/drush site-install standard \
@@ -189,24 +200,23 @@ jobs:
           vendor/bin/drush status
 
       - name: Enable module
+        if: matrix.drupal-core == '11-dev'
         working-directory: ${{ env.DRUPAL_ROOT }}
         run: |
-          vendor/bin/drush cache:rebuild
-
-          # Enable main module
-          vendor/bin/drush pm:enable ${{ env.MODULE_NAME }} --yes
-
-          # Enable all submodules for comprehensive testing
-          vendor/bin/drush pm:enable simple_oauth_device_flow --yes
-          vendor/bin/drush pm:enable simple_oauth_pkce --yes
-          vendor/bin/drush pm:enable simple_oauth_native_apps --yes
-          vendor/bin/drush pm:enable simple_oauth_client_registration --yes
-          vendor/bin/drush pm:enable simple_oauth_server_metadata --yes
+          # Enable main module and all submodules in one pass.
+          vendor/bin/drush pm:enable \
+            ${{ env.MODULE_NAME }} \
+            simple_oauth_device_flow \
+            simple_oauth_pkce \
+            simple_oauth_native_apps \
+            simple_oauth_client_registration \
+            simple_oauth_server_metadata \
+            --yes
 
           # Enable test modules that are required by the tests
           vendor/bin/drush pm:enable simple_oauth_test --yes || echo "simple_oauth_test not available"
 
-          # Ensure OpenID Connect is enabled for functional tests
+          # Ensure OpenID Connect is enabled for E2E tests
           vendor/bin/drush config:set simple_oauth.settings disable_openid_connect false --yes
           vendor/bin/drush cache:rebuild
 
@@ -227,118 +237,74 @@ jobs:
       - name: Create artifact directory for HTML output
         run: |
           mkdir -p ${{ env.DRUPAL_ROOT }}/web/sites/simpletest/browser_output
+          chmod 777 ${{ env.DRUPAL_ROOT }}/web/sites/simpletest
           chmod 777 ${{ env.DRUPAL_ROOT }}/web/sites/simpletest/browser_output
-
-      - name: Setup Chrome and ChromeDriver (for functional-javascript tests)
-        uses: browser-actions/setup-chrome@latest
-
-      - name: Start ChromeDriver
-        run: |
-          chromedriver --port=9515 &
-          sleep 2
-
-          # Health check for ChromeDriver
-          retries=10
-          count=0
-          until curl -s http://127.0.0.1:9515/status > /dev/null; do
-            count=$((count+1))
-            if [ ${count} -gt ${retries} ]; then
-              echo "ChromeDriver failed to start after ${retries} retries."
-              exit 1
-            fi
-            echo "Waiting for ChromeDriver... (Attempt ${count})"
-            sleep 1
-          done
-          echo "ChromeDriver is ready!"
 
       - name: Start web server for functional tests
         working-directory: ${{ env.DRUPAL_ROOT }}/web
         run: |
-          php -S 127.0.0.1:8080 .ht.router.php > /dev/null 2>&1 &
-          sleep 2
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8080 .ht.router.php > /dev/null 2>&1 &
+          for _ in $(seq 1 25); do
+            if curl -s -o /dev/null http://127.0.0.1:8080/; then
+              break
+            fi
+            sleep 0.2
+          done
 
-      - name: Run Unit tests
-        working-directory: ${{ env.DRUPAL_ROOT }}
-        run: |
-          # Find unit test directories
-          TEST_DIRS=$(find ${{ env.MODULE_PATH }} -path "*/vendor" -prune -o -type d -name "Unit" -path "*/tests/src/Unit" -print)
-
-          if [ -z "$TEST_DIRS" ]; then
-            echo "No unit tests found"
-          else
-            echo "Found unit test directories:"
-            echo "$TEST_DIRS"
-
-            # Run phpunit separately for each directory
-            while IFS= read -r test_dir; do
-              echo "========================================"
-              echo " 🏃‍➡️ Running tests in: $test_dir"
-              echo "----------------------------------------"
-              php vendor/bin/phpunit \
-                --configuration ${{ github.workspace }}/${{ env.DRUPAL_ROOT }}/web/core/phpunit.xml.dist \
-                --testdox \
-                --no-coverage \
-                "$test_dir"
-              echo "========================================"
-            done <<< "$TEST_DIRS"
-          fi
-
-      - name: Run Kernel tests
-        working-directory: ${{ env.DRUPAL_ROOT }}
-        run: |
-          # Find kernel test directories
-          TEST_DIRS=$(find ${{ env.MODULE_PATH }} -path "*/vendor" -prune -o -type d -name "Kernel" -path "*/tests/src/Kernel" -print)
-
-          if [ -z "$TEST_DIRS" ]; then
-            echo "No kernel tests found"
-          else
-            echo "Found kernel test directories:"
-            echo "$TEST_DIRS"
-
-            # Run phpunit separately for each directory
-            while IFS= read -r test_dir; do
-              echo "========================================"
-              echo " 🏃‍➡️ Running tests in: $test_dir"
-              echo "----------------------------------------"
-              php vendor/bin/phpunit \
-                --configuration ${{ github.workspace }}/${{ env.DRUPAL_ROOT }}/web/core/phpunit.xml.dist \
-                --testdox \
-                --no-coverage \
-                "$test_dir"
-              echo "========================================"
-            done <<< "$TEST_DIRS"
-          fi
-
-      - name: Run Functional tests
-        id: functional-tests
+      - name: Run PHPUnit tests
+        id: phpunit-tests
         working-directory: ${{ env.DRUPAL_ROOT }}
         timeout-minutes: 15
         run: |
-          # Find functional test directories
-          TEST_DIRS=$(find ${{ env.MODULE_PATH }} -path "*/vendor" -prune -o -type d -name "Functional" -path "*/tests/src/Functional" -print)
+          set -uo pipefail
+          PHPUNIT_CONFIG="${{ github.workspace }}/${{ env.DRUPAL_ROOT }}/web/core/phpunit.xml.dist"
+          WORKERS=4
+          LOG_DIR=$(mktemp -d)
+          trap 'rm -rf "$LOG_DIR"' EXIT
 
-          if [ -z "$TEST_DIRS" ]; then
-            echo "No functional tests found"
-          else
-            echo "Found functional test directories:"
-            echo "$TEST_DIRS"
-
-            # Run phpunit separately for each directory
+          # Schedule Functional tests first (reverse-sorted so server_metadata starts immediately),
+          # followed by Kernel and Unit tests, across a shared parallel worker pool.
+          TEST_DIRS=()
+          for tier in Functional Kernel Unit; do
             while IFS= read -r test_dir; do
-              echo "========================================"
-              echo " 🏃‍➡️ Running tests in: $test_dir"
-              echo "----------------------------------------"
-              timeout 900 php vendor/bin/phpunit \
-                --configuration ${{ github.workspace }}/${{ env.DRUPAL_ROOT }}/web/core/phpunit.xml.dist \
-                --testdox \
-                --no-coverage \
-                --stop-on-failure \
-                "$test_dir"
-              echo "========================================"
-            done <<< "$TEST_DIRS"
+              TEST_DIRS+=("$test_dir")
+            done < <(find "${{ env.MODULE_PATH }}" -path "*/.*" -prune -o -path "*/vendor" -prune -o -type d -name "$tier" -path "*/tests/src/$tier" -print | sort -r)
+          done
+
+          if [ "${#TEST_DIRS[@]}" -eq 0 ]; then
+            echo "No PHPUnit tests found"
+            exit 0
           fi
 
-      - name: Upload HTML artifacts on Functional test failure
+          PIDS=()
+          for i in "${!TEST_DIRS[@]}"; do
+            while [ "$(jobs -rp | wc -l)" -ge "$WORKERS" ]; do
+              sleep 0.2
+            done
+            test_dir="${TEST_DIRS[$i]}"
+            (
+              echo "========================================"
+              echo " Running tests in: $test_dir"
+              echo "----------------------------------------"
+              timeout 900 php vendor/bin/phpunit \
+                --configuration "$PHPUNIT_CONFIG" \
+                --testdox \
+                --no-coverage \
+                "$test_dir"
+            ) > "$LOG_DIR/$i.log" 2>&1 &
+            PIDS[$i]=$!
+          done
+
+          STATUS=0
+          for i in "${!TEST_DIRS[@]}"; do
+            if ! wait "${PIDS[$i]}"; then
+              STATUS=1
+            fi
+            cat "$LOG_DIR/$i.log"
+          done
+          exit "$STATUS"
+
+      - name: Upload HTML artifacts on PHPUnit test failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -348,45 +314,16 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      - name: Run FunctionalJavascript tests
-        id: functional-js-tests
-        working-directory: ${{ env.DRUPAL_ROOT }}
-        run: |
-          # Find FunctionalJavascript test directories
-          TEST_DIRS=$(find ${{ env.MODULE_PATH }} -path "*/vendor" -prune -o -type d -name "FunctionalJavascript" -path "*/tests/src/FunctionalJavascript" -print)
-
-          if [ -z "$TEST_DIRS" ]; then
-            echo "No FunctionalJavascript tests found"
-          else
-            echo "Found FunctionalJavascript test directories:"
-            echo "$TEST_DIRS"
-
-            # Run phpunit separately for each directory
-            while IFS= read -r test_dir; do
-              echo "========================================"
-              echo " 🏃‍➡️ Running tests in: $test_dir"
-              echo "----------------------------------------"
-              php vendor/bin/phpunit \
-                --configuration ${{ github.workspace }}/${{ env.DRUPAL_ROOT }}/web/core/phpunit.xml.dist \
-                --testdox \
-                --no-coverage \
-                "$test_dir"
-              echo "========================================"
-            done <<< "$TEST_DIRS"
-          fi
-
-      - name: Upload HTML artifacts on FunctionalJavascript test failure
-        if: failure()
-        uses: actions/upload-artifact@v4
+      - name: Cache Playwright Browsers
+        id: playwright-cache
+        if: matrix.drupal-core == '11-dev'
+        uses: actions/cache@v4
         with:
-          name: functional-js-test-html-output-drupal-${{ matrix.drupal-core }}-php-${{ matrix.php-version }}
-          path: |
-            ${{ env.DRUPAL_ROOT }}/web/sites/simpletest/browser_output/
-          retention-days: 14
-          if-no-files-found: ignore
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('**/package.json') }}
 
       - name: Install Playwright Browsers
-        if: matrix.drupal-core == '11-dev'
+        if: matrix.drupal-core == '11-dev' && steps.playwright-cache.outputs.cache-hit != 'true'
         working-directory: ${{ env.DRUPAL_ROOT }}/${{ env.MODULE_PATH }}
         run: npx playwright install chromium
 
@@ -455,6 +392,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
+        if: matrix.drupal-core == '11-dev'
         uses: actions/setup-node@v4
         with:
           node-version: '20'

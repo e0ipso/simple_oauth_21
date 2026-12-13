@@ -183,6 +183,16 @@ All tests of this module and its sub-modules:
 vendor/bin/phpunit -c web/core/phpunit.xml.dist web/modules/contrib/simple_oauth_21
 ```
 
+All tests in parallel across 4 workers (Functional, Kernel, and Unit directories scheduled longest-first; ensure the web server handles concurrent requests):
+
+```sh
+for tier in Functional Kernel Unit; do
+  find web/modules/contrib/simple_oauth_21 -path '*/.*' -prune -o -path '*/vendor' -prune -o -type d -path "*/tests/src/$tier" -print | sort -r
+done | xargs -P 4 -I {} vendor/bin/phpunit -c web/core/phpunit.xml.dist --no-coverage {}
+```
+
+Kernel tests can also run against an in-memory SQLite database (`SIMPLETEST_DB='sqlite://localhost/:memory:'`).
+
 One tier of one sub-module. Give the tier directory. Do not use `--testsuite` with a path, because PHPUnit then ignores `--testsuite`.
 
 ```sh
