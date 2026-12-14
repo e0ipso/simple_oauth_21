@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Drupal\simple_oauth_server_metadata\Controller;
 
+use Drupal\consumers\Entity\ConsumerInterface;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Session\AccountProxyInterface;
+use Drupal\simple_oauth\Entities\ClientEntityInterface;
 use Drupal\simple_oauth\Entity\Oauth2TokenInterface;
 use Drupal\user\UserInterface;
 use Drupal\simple_oauth_server_metadata\Service\TokenLookupService;
 use Drupal\simple_oauth_server_metadata\Service\EndpointDiscoveryService;
+use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -51,6 +54,9 @@ final class TokenIntrospectionController extends ControllerBase {
    *   The canonical issuer discovery service. Legacy callers may omit it;
    *   only those callers construct discovery with ControllerBase's language
    *   and module service accessors.
+   * @param \League\OAuth2\Server\Repositories\ClientRepositoryInterface|null $clientRepository
+   *   The client repository, or NULL for legacy constructor callers. Those
+   *   callers load consumers from storage.
    */
   public function __construct(
     private readonly RequestStack $requestStack,
@@ -58,6 +64,7 @@ final class TokenIntrospectionController extends ControllerBase {
     private readonly TokenLookupService $tokenLookup,
     ?AccountProxyInterface $current_user = NULL,
     private readonly ?EndpointDiscoveryService $endpointDiscovery = NULL,
+    private readonly ?ClientRepositoryInterface $clientRepository = NULL,
   ) {
     $this->currentUser = $current_user;
   }
@@ -72,6 +79,7 @@ final class TokenIntrospectionController extends ControllerBase {
       $container->get('simple_oauth_server_metadata.token_lookup'),
       $container->get('current_user'),
       $container->get('simple_oauth_server_metadata.endpoint_discovery'),
+      $container->get('simple_oauth.repositories.client'),
     );
   }
 
@@ -150,9 +158,10 @@ final class TokenIntrospectionController extends ControllerBase {
         );
       }
 
-      // Extract required token parameter from POST body.
-      $tokenValue = $request->request->get('token');
-      if (empty($tokenValue)) {
+      // InputBag::get() throws for an array, which the catch below would
+      // hide as an inactive token instead of a malformed request.
+      $tokenValue = $request->request->all()['token'] ?? NULL;
+      if (!is_string($tokenValue) || $tokenValue === '') {
         return new JsonResponse(
           [
             'error' => 'invalid_request',
@@ -182,8 +191,8 @@ final class TokenIntrospectionController extends ControllerBase {
         return $this->createInactiveResponse();
       }
 
-      // Check if token is expired or revoked.
-      if ($this->isTokenInactive($token)) {
+      // Check if the token or one of its principals is inactive.
+      if ($this->isTokenInactive($token, $resolved['client_id'])) {
         return $this->createInactiveResponse();
       }
 
@@ -240,15 +249,22 @@ final class TokenIntrospectionController extends ControllerBase {
   }
 
   /**
-   * Checks if a token is inactive (expired or revoked).
+   * Checks if a token is inactive.
+   *
+   * A save of a user or a consumer deletes only its access tokens, so its
+   * refresh tokens need the checks of the principals. A token without a user,
+   * for example from the client credentials grant, acts as the default user of
+   * its consumer.
    *
    * @param \Drupal\simple_oauth\Entity\Oauth2TokenInterface $token
    *   The token to check.
+   * @param string $client_id
+   *   The authenticated client identifier of the token.
    *
    * @return bool
    *   TRUE if the token is inactive, FALSE otherwise.
    */
-  private function isTokenInactive(Oauth2TokenInterface $token): bool {
+  private function isTokenInactive(Oauth2TokenInterface $token, string $client_id): bool {
     // Check if token is revoked.
     if ($token->isRevoked()) {
       return TRUE;
@@ -260,7 +276,38 @@ final class TokenIntrospectionController extends ControllerBase {
       return TRUE;
     }
 
-    return FALSE;
+    $consumer = $this->loadConsumer($client_id);
+    if (!$consumer instanceof ConsumerInterface || !$consumer->isPublished()) {
+      return TRUE;
+    }
+
+    $owner = $token->get('auth_user_id');
+    $user = $owner->isEmpty() ? $consumer->get('user_id')->entity : $owner->entity;
+    // The anonymous user is never active, but the base module accepts it.
+    return !$user instanceof UserInterface || ($user->isAuthenticated() && $user->isBlocked());
+  }
+
+  /**
+   * Loads the consumer of a client identifier.
+   *
+   * The client repository is the authority on clients, as for the
+   * authentication of a bearer token. A decorated repository can serve a
+   * consumer that is not saved.
+   *
+   * @param string $client_id
+   *   The client identifier.
+   *
+   * @return \Drupal\consumers\Entity\ConsumerInterface|null
+   *   The consumer, or NULL when no active client has the identifier.
+   */
+  private function loadConsumer(string $client_id): ?ConsumerInterface {
+    if ($this->clientRepository === NULL) {
+      $consumers = $this->entityTypeManager()->getStorage('consumer')->loadByProperties(['client_id' => $client_id]);
+      $consumer = reset($consumers);
+      return $consumer instanceof ConsumerInterface ? $consumer : NULL;
+    }
+    $client = $this->clientRepository->getClientEntity($client_id);
+    return $client instanceof ClientEntityInterface ? $client->getDrupalEntity() : NULL;
   }
 
   /**
@@ -270,6 +317,7 @@ final class TokenIntrospectionController extends ControllerBase {
    * - Non-existent tokens.
    * - Expired tokens.
    * - Revoked tokens.
+   * - Tokens of a missing or disabled consumer or a missing or blocked user.
    * - Unauthorized introspection attempts.
    *
    * This consistent response prevents token enumeration attacks.

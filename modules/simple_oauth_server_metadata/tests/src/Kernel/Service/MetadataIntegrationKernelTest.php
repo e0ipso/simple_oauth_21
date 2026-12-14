@@ -146,7 +146,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
     $this->doBasicEncodedAndLegacyCredentials();
     $this->doAuthenticatedIssuerConsistency();
     $this->doRevocationAuthorityAndPrivacy();
-    $this->doRevocationForUnsavedConsumer();
+    $this->doTokenEndpointsForUnsavedConsumer();
     $this->doIntrospectionUsesTokenScopedPermissions();
     $this->doStaticScopeAdapter();
     $this->doEndpointsHaveNoLanguagePrefix();
@@ -1678,14 +1678,17 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
   }
 
   /**
-   * Tests revocation for a client that a decorated repository serves unsaved.
+   * Tests introspection and revocation for a client served unsaved.
+   *
+   * A decorated client repository serves the consumer of the client, and no
+   * consumer with its identifier is saved.
    *
    * Needs: the user, consumer and token entity schemas, and the signing key
    *   pair configured by doAuthenticatedIssuerConsistency().
-   * Leaves: the "in-code-owner" user and a revoked token of the unsaved
-   *   "in-code" client.
+   * Leaves: the "in-code-owner" user, a revoked token of the unsaved
+   *   "in-code" client, an anonymous current user.
    */
-  protected function doRevocationForUnsavedConsumer(): void {
+  protected function doTokenEndpointsForUnsavedConsumer(): void {
     $user = User::create(['name' => 'in-code-owner', 'status' => 1]);
     $user->save();
     $consumer = Consumer::create([
@@ -1743,6 +1746,35 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
       $this->assertNull($lookup->resolveToken($value));
     }
     $record->set('client_id', 'in-code')->save();
+
+    // Introspection gets the consumer from the client repository.
+    $current_user = $this->container->get('current_user');
+    $current_user->setAccount($user);
+    $request_stack = $this->container->get('request_stack');
+    $introspection_request = Request::create('https://issuer.example/oauth/introspect', 'POST', ['token' => $value]);
+    $request_stack->push($introspection_request);
+    $introspect = function (ClientRepositoryInterface $client_repository) use ($request_stack, $lookup, $current_user, $introspection_request): array {
+      $introspection = new TokenIntrospectionController(
+        $request_stack,
+        $this->container->get('logger.channel.simple_oauth'),
+        $lookup,
+        $current_user,
+        $this->container->get('simple_oauth_server_metadata.endpoint_discovery'),
+        $client_repository,
+      );
+      return json_decode($introspection->introspect($introspection_request)->getContent(), TRUE);
+    };
+    $response = $introspect($repository);
+    $this->assertTrue($response['active']);
+    $this->assertSame('in-code', $response['client_id']);
+    // The base repository does not know the client, and a disabled consumer
+    // makes the token inactive.
+    $this->assertSame(['active' => FALSE], $introspect($this->container->get('simple_oauth.repositories.client')));
+    $consumer->set('status', FALSE);
+    $this->assertSame(['active' => FALSE], $introspect($repository));
+    $consumer->set('status', TRUE);
+    $request_stack->pop();
+    $current_user->setAccount(new AnonymousUserSession());
 
     $request = Request::create('https://issuer.example/oauth/revoke', 'POST', [
       'token' => $value,
@@ -1802,7 +1834,10 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
         $value = Crypto::encryptWithPassword(json_encode($payload), Core::ourSubstr(Settings::getHashSalt(), 0, 32));
         $response = $controller->introspect(Request::create('/oauth/introspect', 'POST', ['token' => $value]));
         $data = json_decode($response->getContent(), TRUE);
-        $this->assertSame($allowed || $owner === $user->id(), $data['active']);
+        // A token of a missing user is inactive. This test has no anonymous
+        // user, so only the token owner and the default user exist.
+        $owner_exists = $owner === NULL || $owner === $user->id();
+        $this->assertSame($owner_exists && ($allowed || $owner === $user->id()), $data['active']);
         if ($data['active']) {
           $expected = $this->container->get('simple_oauth_server_metadata.endpoint_discovery')->getIssuer();
           $this->assertSame($expected, $data['iss']);
@@ -1826,6 +1861,24 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
         $token->delete();
       }
     }
+    // A token without a user is inactive when the default user of its
+    // consumer is missing.
+    $consumer->set('user_id', 999)->save();
+    $token = Oauth2Token::create([
+      'bundle' => 'refresh_token',
+      'auth_user_id' => NULL,
+      'client' => $consumer->id(),
+      'value' => bin2hex(random_bytes(20)),
+      'expire' => time() + 3600,
+    ]);
+    $token->save();
+    $value = Crypto::encryptWithPassword(json_encode([
+      'refresh_token_id' => $token->get('value')->value,
+      'client_id' => $consumer->getClientId(),
+      'expire_time' => time() + 3600,
+      'scopes' => ['read'],
+    ]), Core::ourSubstr(Settings::getHashSalt(), 0, 32));
+    $this->assertSame(['active' => FALSE], json_decode($controller->introspect(Request::create('/oauth/introspect', 'POST', ['token' => $value]))->getContent(), TRUE));
     $current_user->setAccount(new AnonymousUserSession());
     $this->assertSame(401, $controller->introspect(Request::create('/oauth/introspect', 'POST', ['token' => 'invalid']))->getStatusCode());
     // Keep the historical constructor callable without the optional account.

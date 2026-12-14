@@ -240,7 +240,9 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     $this->doIntrospectionPreservesIssuedClientIdentity();
     $this->doIntrospectionRequestErrors();
     $this->doIntrospectionInactiveTokens();
+    $this->doIntrospectionInactivePrincipals();
     $this->doIntrospectionResponseFormat();
+    $this->doTokenParameterMustBeString();
     $this->doRevocationLifecycle();
     $this->doGlobalPkceEnforcement();
     $this->doLanguageNeutralDiscovery();
@@ -904,6 +906,59 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
   }
 
   /**
+   * Tests that tokens of blocked or disabled principals are inactive.
+   *
+   * A save of a user or a consumer deletes its access tokens, but it keeps its
+   * refresh tokens. A deletion of a user also deletes its refresh tokens.
+   *
+   * Needs: the authenticated role with 'grant simple_oauth codes' and
+   *   'access content'.
+   * Leaves: a blocked user, the disabled consumer 'disabled-client', the
+   *   consumer 'client-credentials-client' and an anonymous browser session.
+   */
+  protected function doIntrospectionInactivePrincipals(): void {
+    // User 1 can introspect the tokens of all users and clients.
+    [, $caller] = $this->issueToken($this->testClient, $this->testClientSecret);
+    $introspect = fn (string $value): array => $this->introspect($value, $caller);
+    $blocked = $this->drupalCreateUser();
+    $disabled = Consumer::create([
+      'label' => 'Disabled client',
+      'client_id' => 'disabled-client',
+      'secret' => 'disabled-client-secret',
+      'confidential' => TRUE,
+    ]);
+    $disabled->save();
+    $refresh_tokens = [
+      'blocked user' => $this->obtainTokensForUser($blocked)['refresh_token'],
+      'disabled consumer' => $this->issueToken($disabled, 'disabled-client-secret', 'refresh_token', clear_session: TRUE)[1],
+    ];
+    // Control: each refresh token is active before its principal changes.
+    $this->assertSame(array_fill_keys(array_keys($refresh_tokens), TRUE), array_map(fn (string $value): bool => $introspect($value)['active'], $refresh_tokens));
+
+    $blocked->block()->save();
+    $disabled->setUnpublished()->save();
+    $this->assertSame(array_fill_keys(array_keys($refresh_tokens), ['active' => FALSE]), array_map($introspect, $refresh_tokens));
+
+    // A token without a user acts as the default user of its consumer.
+    Consumer::create([
+      'label' => 'Client credentials client',
+      'client_id' => 'client-credentials-client',
+      'secret' => 'client-credentials-secret',
+      'confidential' => TRUE,
+      'user_id' => $this->drupalCreateUser()->id(),
+      'grant_types' => ['client_credentials'],
+      'scopes' => $this->client->get('scopes')->getValue(),
+    ])->save();
+    $response = $this->post($this->url, [
+      'grant_type' => 'client_credentials',
+      'client_id' => 'client-credentials-client',
+      'client_secret' => 'client-credentials-secret',
+      'scope' => $this->scope,
+    ]);
+    $this->assertTrue($introspect(Json::decode((string) $response->getBody())['access_token'])['active']);
+  }
+
+  /**
    * Tests the RFC 7662 response for an active token.
    *
    * The response does not contain the token value.
@@ -927,6 +982,34 @@ final class ServerMetadataFunctionalTest extends TokenBearerFunctionalTestBase {
     $this->assertIsString($json['scope'], 'scope field is string');
     $this->assertIsString($json['username'], 'username field is string');
     $this->assertSame('Bearer', $json['token_type'], 'token_type is Bearer');
+  }
+
+  /**
+   * Tests that a token parameter that is not a string is refused.
+   *
+   * RFC 7009 section 2.2.1 and RFC 7662 section 2.3 expect invalid_request.
+   *
+   * Needs: the test client and the introspection tokens.
+   * Leaves: Nothing that later helpers use.
+   */
+  protected function doTokenParameterMustBeString(): void {
+    [$token, $token_value] = $this->issueToken($this->testClient, $this->testClientSecret);
+    $bearer = ['Authorization' => 'Bearer ' . $this->user1AuthToken];
+    foreach ([
+      $this->postRevocationRequest(['token' => [$token_value]], $this->basicAuthHeader()),
+      $this->postIntrospectionRequest(['token' => [$this->validToken]], $bearer),
+    ] as $response) {
+      $this->assertSame(400, $response->getStatusCode());
+      $this->assertSame('invalid_request', Json::decode((string) $response->getBody())['error']);
+    }
+    $this->assertTokenRevoked($token, FALSE);
+
+    // Control: a string token with a token_type_hint array still works.
+    $response = $this->postIntrospectionRequest(['token' => $this->validToken, 'token_type_hint' => ['access_token']], $bearer);
+    $this->assertTrue(Json::decode((string) $response->getBody())['active']);
+    $response = $this->postRevocationRequest(['token' => $token_value, 'token_type_hint' => ['access_token']], $this->basicAuthHeader());
+    $this->assertSame(200, $response->getStatusCode());
+    $this->assertTokenRevoked($token, TRUE);
   }
 
   /**
