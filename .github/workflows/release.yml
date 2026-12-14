@@ -30,22 +30,34 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Verify tested main commit
+        id: verify
         env:
           TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
-          test "$(git rev-parse origin/main)" = "$TESTED_SHA"
+          MAIN_SHA="$(git rev-parse origin/main)"
+          if [ "$MAIN_SHA" != "$TESTED_SHA" ]; then
+            # A newer main commit includes this one, and its own run releases both.
+            git merge-base --is-ancestor "$TESTED_SHA" "$MAIN_SHA"
+            echo "::notice::Skipping release: main moved from $TESTED_SHA to $MAIN_SHA."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git checkout -B main "$TESTED_SHA"
+          echo "release=true" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
+        if: steps.verify.outputs.release == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '18'
 
       - name: Install semantic-release dependencies
+        if: steps.verify.outputs.release == 'true'
         run: npm install
 
       - name: Run semantic release
+        if: steps.verify.outputs.release == 'true'
         run: npx semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
