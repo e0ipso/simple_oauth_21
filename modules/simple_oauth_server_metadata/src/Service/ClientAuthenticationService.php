@@ -166,7 +166,6 @@ final class ClientAuthenticationService {
     ?string $provided_secret,
   ): bool {
     $is_confidential = $client_entity->isConfidential();
-    $secret_field = $consumer->get('secret');
 
     // Public clients (not confidential) can authenticate with just client_id.
     if (!$is_confidential && empty($provided_secret)) {
@@ -175,15 +174,10 @@ final class ClientAuthenticationService {
 
     // If a secret is provided, it must be validated regardless of client type.
     if (!empty($provided_secret)) {
-      // Get the stored secret hash.
-      if ($secret_field->isEmpty()) {
-        return FALSE;
-      }
-
-      // Use the client repository's validateClient method which properly
-      // handles password hashing with constant-time comparison to prevent
-      // timing attacks. This is the secure approach as it uses Drupal's
-      // PasswordInterface internally.
+      // The client repository is the authority on client secrets, as for the
+      // token endpoint. A decorated repository can serve a consumer that has
+      // no stored secret, and the base repository rejects a provided secret
+      // when the consumer has no stored hash.
       return $this->clientRepository->validateClient(
         $consumer->getClientId(),
         $provided_secret,
