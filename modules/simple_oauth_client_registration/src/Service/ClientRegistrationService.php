@@ -311,7 +311,7 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
             throw new BadRequestHttpException('Invalid metadata');
           }
           $metadata = $normalizer->denormalize($item['metadata'], ClientRegistration::class, 'json');
-          $this->updateClientMetadata($client_id, $metadata);
+          $this->saveClientMetadata($client_id, $metadata, FALSE);
         }
         else {
           $this->deleteClient($client_id);
@@ -349,9 +349,29 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
    *   The updated client metadata.
    */
   public function updateClientMetadata(string $client_id, ClientRegistration $metadata): array {
+    return $this->saveClientMetadata($client_id, $metadata, TRUE);
+  }
+
+  /**
+   * Writes the metadata of a client.
+   *
+   * @param string $client_id
+   *   The client identifier.
+   * @param \Drupal\simple_oauth_client_registration\Dto\ClientRegistration $metadata
+   *   The updated metadata DTO.
+   * @param bool $reset_trust
+   *   TRUE to remove the consent trust that an administrator gave the client.
+   *   An update of an administrator keeps the trust that it gave.
+   *
+   * @return array
+   *   The updated client metadata.
+   */
+  private function saveClientMetadata(string $client_id, ClientRegistration $metadata, bool $reset_trust): array {
     // Validate the complete list before mutating even the cached consumer.
     $metadata->validateRedirectUris();
     $consumer = clone $this->loadConsumer($client_id);
+    // Reset first, so that the scope fields follow the grant types it keeps.
+    $reset_fields = $reset_trust ? $this->resetConsentTrust($consumer) : [];
 
     $this->applyApplicationType($consumer, $metadata->applicationType);
 
@@ -413,6 +433,12 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
     $transaction = $this->tokenService->startTransaction();
     try {
       $consumer->save();
+      if ($reset_fields !== []) {
+        $this->logger->warning('The registrant changed client @client_id, so the consent settings that an administrator gave it were reset: @fields.', [
+          '@client_id' => $client_id,
+          '@fields' => implode(', ', $reset_fields),
+        ]);
+      }
       return $this->getClientMetadataArray($consumer);
     }
     catch (\Throwable $e) {
@@ -420,6 +446,46 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
       $this->resetAfterRollback();
       throw $e;
     }
+  }
+
+  /**
+   * Removes the consent trust that an administrator gave to a client.
+   *
+   * An administrator can let users skip the consent form for a client, let
+   * it reuse the approvals that users remember, or give it a grant type that
+   * registration does not allow. The registrant
+   * must not change the client and keep that trust. The default user applies
+   * only to the client credentials grant, in which no user consents, so it
+   * stays.
+   *
+   * @param \Drupal\consumers\Entity\ConsumerInterface $consumer
+   *   The consumer to change. The caller saves it.
+   *
+   * @return string[]
+   *   The names of the fields that changed.
+   */
+  private function resetConsentTrust(ConsumerInterface $consumer): array {
+    $allowed = ClientRegistration::allowedGrantTypes(
+      $this->configFactory->get('simple_oauth_client_registration.settings')->get('allowed_grant_types'),
+    );
+    $grant_types = array_values(array_intersect(array_column($consumer->get('grant_types')->getValue(), 'value'), $allowed));
+    $values = [
+      'automatic_authorization' => FALSE,
+      'remember_approval' => FALSE,
+      'third_party' => TRUE,
+      // A client without an allowed grant type gets the registration defaults.
+      'grant_types' => $grant_types !== [] ? $grant_types : $this->resolveGrantTypes([]),
+      // A public client has no secret, so it must use PKCE.
+      'pkce' => (bool) $consumer->get('pkce')->value || !(bool) $consumer->get('confidential')->value,
+    ];
+    $original = clone $consumer;
+    foreach ($values as $field_name => $value) {
+      $consumer->set($field_name, $value);
+    }
+    return array_values(array_filter(
+      array_keys($values),
+      static fn (string $field_name): bool => !$consumer->get($field_name)->equals($original->get($field_name)),
+    ));
   }
 
   /**

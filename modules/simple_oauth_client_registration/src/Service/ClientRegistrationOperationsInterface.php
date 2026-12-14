@@ -55,6 +55,9 @@ interface ClientRegistrationOperationsInterface {
   /**
    * Updates client metadata.
    *
+   * The registrant changes the client, so the client loses the consent trust
+   * that an administrator gave it, in the same save.
+   *
    * @param string $client_id
    *   The client identifier.
    * @param \Drupal\simple_oauth_client_registration\Dto\ClientRegistration $metadata

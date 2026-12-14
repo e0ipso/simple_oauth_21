@@ -691,6 +691,10 @@ configured default grant types that are in the allowed list.
 A grant type that is not accepted returns HTTP 400 with
 `error: "invalid_client_metadata"`.
 
+Each of the list fields `redirect_uris`, `contacts`, `grant_types` and
+`response_types` accepts a maximum of 10 values. A longer list returns HTTP 400
+with `error: "invalid_client_metadata"`.
+
 Redirects are validated as a complete list before any consumer is saved. Public
 web hosts require HTTPS, including when `application_type` is `native`. Explicit
 `application_type: "web"` permits only HTTPS redirects. Native clients may use
@@ -753,6 +757,7 @@ Same as POST request format. All fields are optional; only provided fields will 
 Redirects follow the same transport, shape and fragment policy as POST. A rejected
 list leaves the client's stored metadata unchanged. Omitting `redirect_uris`
 preserves existing redirects, including on existing native registrations.
+Each list field accepts a maximum of 10 values, as in POST.
 
 #### Response Format
 
@@ -777,6 +782,10 @@ curl -X PUT https://example.com/oauth/register/client_abc123 \
 - **401 Unauthorized**: Invalid or missing registration access token
 - **404 Not Found**: Client not found
 - **403 Forbidden**: Update not permitted
+
+Each update removes the consent trust that an administrator gave the client, so
+users see the consent form again and the server logs a warning. The client
+registration README lists the changed fields. Secret rotation keeps the trust.
 
 ### DELETE /oauth/register/{client_id}
 

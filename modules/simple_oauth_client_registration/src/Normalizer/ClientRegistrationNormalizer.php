@@ -28,6 +28,11 @@ final class ClientRegistrationNormalizer implements NormalizerInterface, Denorma
   private const ALLOWED_RESPONSE_TYPE = 'code';
 
   /**
+   * The maximum number of values in a list field, because anyone registers.
+   */
+  private const MAX_LIST_VALUES = 10;
+
+  /**
    * Constructs the registration normalizer.
    *
    * @param \Drupal\simple_oauth_client_registration\Service\RegistrationTokenService $tokenService
@@ -182,6 +187,9 @@ final class ClientRegistrationNormalizer implements NormalizerInterface, Denorma
       }
       if (!is_array($metadata[$field]) || !array_is_list($metadata[$field])) {
         throw new BadRequestHttpException($field . ' must be a list of strings');
+      }
+      if (count($metadata[$field]) > self::MAX_LIST_VALUES) {
+        throw new BadRequestHttpException($field . ' must not contain more than ' . self::MAX_LIST_VALUES . ' values');
       }
       foreach ($metadata[$field] as $value) {
         if (!is_string($value)) {

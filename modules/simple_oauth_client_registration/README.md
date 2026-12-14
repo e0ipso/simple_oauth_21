@@ -110,7 +110,7 @@ Configure **Grant types that registration accepts** on the settings page at `/ad
 - **Installed default**: `[authorization_code, refresh_token, client_credentials]`
 - **Configuration key**: `simple_oauth_client_registration.settings.allowed_grant_types`
 - **Value**: A sequence of grant type IDs. The settings form offers the grant types of the installed grant plugins, except `implicit` and `password`.
-- **Scope**: Dynamic client registration only. The setting applies when a client registers and when a client updates its registration. It does not change existing clients or clients created through the administrative Consumer form.
+- **Scope**: Dynamic client registration only. The setting applies when a client registers and when a client updates its registration. A change of the setting does not change existing clients or clients created through the administrative Consumer form. A post-update applies the setting one time to the self-registered clients that exist when it runs. See [Upgrading](#upgrading).
 
 #### Behavior
 
@@ -143,6 +143,13 @@ Until the update runs, registration accepts only `authorization_code`, `refresh_
 
 1. Run `drush updatedb` immediately after you deploy the new code.
 2. Review the list on the settings page. The update keeps every installed grant type. Clear each grant type that self-registered clients must not get.
+
+After the hook updates, two post-updates change the self-registered clients that exist. They do not change a client with the `manual` registration type. They write the consumer tables directly, because an entity save of a consumer deletes its access tokens. Each changed client keeps its tokens and its registration access token.
+
+- `simple_oauth_client_registration_post_update_restrict_self_registered_grant_types` removes each grant type that `allowed_grant_types` does not list. A client that has none of the listed grant types keeps its grant types and is disabled. For each disabled client, the server logs a warning in the `simple_oauth_client_registration` channel. Review the client before you enable it again.
+- `simple_oauth_client_registration_post_update_require_pkce_for_self_registered_public_clients` turns on "Use PKCE?" for each self-registered public client. Such a client must then send a code challenge.
+
+The post-updates use the list as it is when they run. On a site without the setting, update 10004 runs first and lists each installed grant plugin, so existing clients keep the grant types of the installed modules. To remove such a grant type from existing clients, set `allowed_grant_types` with Drush before you run `drush updatedb`. Update 10004 then keeps your list. A later change of the setting does not change existing clients.
 
 ### Default grant types
 
@@ -474,6 +481,10 @@ Registration accepts only the grant types in `allowed_grant_types` that have an 
 
 The grant type of a newly installed module is rejected until an administrator adds it to `allowed_grant_types`. The `implicit` and `password` grant types are always rejected, even when the setting lists them or a grant plugin provides them. They are also left out of the default grant types that a client gets when it omits `grant_types`. Only the `code` response type is accepted. A rejected grant type or response type returns 400 `invalid_client_metadata`.
 
+### Limits
+
+Each of the list fields `redirect_uris`, `contacts`, `grant_types` and `response_types` accepts a maximum of 10 values. This applies to registration and to updates. A request with more values returns 400 `invalid_client_metadata`.
+
 ### Self-Registered Clients
 
 Each visitor can register a client, and the site administrators do not review a client that the registration endpoint creates. The consumer field `registration_type` stores how a client was registered: `manual` for a client that the site creates, and `dynamic` for a client that registered itself. Only code sets this field. An empty or unknown value counts as self-registered. The installation of the module and the update hook for existing sites give each existing consumer the `manual` type. The update hook gives the `dynamic` type to each consumer that has a registration access token or the description that registration gives. Until the update hook runs, each consumer counts as self-registered.
@@ -482,6 +493,8 @@ For a self-registered client:
 
 - The consent form tells the user that the application registered itself and that its name is not verified. It also shows the scheme, the host and the port of the redirect URI.
 - The device review step tells the user that the application registered itself and that its name is not verified.
+- An error at the authorization endpoint, for example an unknown scope, shows a 400 page of the site. The server does not send the error to the registered redirect URI, because each visitor can register a redirect URI, also a loopback address or a custom scheme, and a link to the site would otherwise be an open redirect. A user who denies the request on the consent form still goes back to the client with `access_denied`, as RFC 6749 requires. A client that the site created still gets each error at its redirect URI.
+- Each `PUT /oauth/register/{client_id}` removes the consent trust that an administrator gave the client, in the same save. "Automatic authorization" is off, "Is this Consumer 3rd party?" is on, and a public client must use PKCE ("Use PKCE?"). The client keeps only the grant types in "Grant types that registration accepts". If none of them remain, it gets the default grant types. Users then see the consent form again, and the server logs a warning in the `simple_oauth_client_registration` channel that names the client and the fields that changed. An administrator must review the client again to give the trust back. The default user of the client credentials grant stays, because no user consents in that grant. A secret rotation, `GET`, `DELETE` and the bulk client management of an administrator keep the trust.
 
 ## Integration Examples
 
