@@ -369,6 +369,7 @@ test('registration management authenticates, rotates credentials and deletes own
     const oldSecret = await jsonResponse(
       await request.post('/oauth/device_authorization', {
         headers: { Authorization: authorization(registration.client_secret) },
+        form: { scope: fixture.deviceScope },
       }),
       401,
     );
@@ -376,6 +377,7 @@ test('registration management authenticates, rotates credentials and deletes own
     await jsonResponse(
       await request.post('/oauth/device_authorization', {
         headers: { Authorization: authorization(rotated.client_secret) },
+        form: { scope: fixture.deviceScope },
       }),
       200,
     );

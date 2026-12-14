@@ -1206,7 +1206,8 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
   /**
    * Asserts the notice on the device review step.
    *
-   * Needs a logged-in user. Leaves a pending device authorization.
+   * Needs a logged-in user with "grant simple_oauth codes" and the scope
+   * test:self. Leaves a pending device authorization.
    *
    * @param string $client_id
    *   The client ID of a client with the device grant.
@@ -1222,6 +1223,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
       RequestOptions::FORM_PARAMS => [
         'client_id' => $client_id,
         'client_secret' => $client_secret,
+        'scope' => 'test:self',
       ],
     ]);
     $this->assertSame(200, $response->getStatusCode());

@@ -119,7 +119,7 @@ final class DeviceAuthorizationController extends ControllerBase {
    * for the device authorization flow.
    *
    * @param \Symfony\Component\HttpFoundation\Request $request
-   *   The HTTP request containing client_id and optional scope.
+   *   The HTTP request containing client_id and scope.
    *
    * @return \Symfony\Component\HttpFoundation\JsonResponse
    *   JSON response with device_code, user_code, verification_uri, etc.
@@ -180,12 +180,17 @@ final class DeviceAuthorizationController extends ControllerBase {
         throw OAuthServerException::unauthorizedClient('Client not authorized for device code grant');
       }
 
-      // Extract optional scope parameter.
       // Select from raw bags by precedence, without scalar getters.
       $scope_parameters = $request->attributes->all() + $request->query->all() + $request->request->all();
       $scope = array_key_exists('scope', $scope_parameters) ? $scope_parameters['scope'] : '';
       if (!is_string($scope)) {
         throw OAuthServerException::invalidRequest('scope');
+      }
+      // A token without a scope still authenticates as the user, but the
+      // review step then shows the user no access to approve.
+      // RFC 6749 section 3.3: no default scope, so an omitted scope is invalid.
+      if (trim($scope) === '') {
+        throw OAuthServerException::invalidScope('');
       }
 
       // Reject invalid imported settings before issuing device credentials.

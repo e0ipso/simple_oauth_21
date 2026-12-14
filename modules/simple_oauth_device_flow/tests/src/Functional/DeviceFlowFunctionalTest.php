@@ -7,6 +7,7 @@ namespace Drupal\Tests\simple_oauth_device_flow\Functional;
 use Drupal\Component\Serialization\Json;
 use Drupal\consumers\Entity\Consumer;
 use Drupal\path_alias\Entity\PathAlias;
+use Drupal\simple_oauth\Oauth2ScopeInterface;
 use Drupal\simple_oauth_device_flow\Entity\DeviceCode;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\simple_oauth\Functional\SimpleOauthTestTrait;
@@ -39,6 +40,18 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
    * The device flow settings form path.
    */
   private const SETTINGS_PATH = '/admin/config/people/simple_oauth/oauth-21/device-flow';
+
+  /**
+   * The scope that the device authorization requests name.
+   */
+  private const REQUEST_SCOPE = 'device:basic';
+
+  /**
+   * {@inheritdoc}
+   *
+   * The device flow module has no schema for its grant type in a scope.
+   */
+  protected static $configSchemaCheckerExclusions = ['simple_oauth.oauth2_scope.device_basic'];
 
   /**
    * {@inheritdoc}
@@ -131,6 +144,16 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $this->consumer->get('grant_types')->appendItem(['value' => self::GRANT_TYPE]);
     $this->consumer->get('grant_types')->appendItem(['value' => 'refresh_token']);
     $this->consumer->save();
+
+    // The token request refuses a scope that does not enable the device grant.
+    $this->container->get('entity_type.manager')->getStorage('oauth2_scope')->create([
+      'name' => self::REQUEST_SCOPE,
+      'description' => 'Basic device access',
+      'grant_types' => [self::GRANT_TYPE => ['status' => TRUE]],
+      'umbrella' => FALSE,
+      'granularity_id' => Oauth2ScopeInterface::GRANULARITY_PERMISSION,
+      'granularity_configuration' => ['permission' => 'access content'],
+    ])->save();
   }
 
   /**
@@ -141,6 +164,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
    */
   public function testDeviceFlow(): void {
     $this->doAuthorizationRequestErrors();
+    $this->doDeviceAuthorizationRequiresScope();
     $this->doApprovedCodeIsRedeemedOnce();
     $this->doUnknownDeviceCodeIsRejected();
     $this->doInvalidUserCodeIsRejected();
@@ -151,6 +175,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $this->doStoredHashCannotRedeemCode();
     $this->doExpiredCodeIsRejected();
     $this->doPendingCodesSurvivePolicyChanges();
+    $this->doApprovalNeedsGrantCodesPermission();
     $this->doSettingsFormControlsIssuance();
     $this->doVerificationUriSettings();
     $this->doInvalidVerificationDestinationsDoNotIssueCodes();
@@ -167,11 +192,11 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $client_id = $this->consumer->getClientId();
     $cases = [
       'invalid client' => [
-        [RequestOptions::FORM_PARAMS => ['client_id' => 'invalid_client_id', 'scope' => '']],
+        [RequestOptions::FORM_PARAMS => ['client_id' => 'invalid_client_id', 'scope' => self::REQUEST_SCOPE]],
         'invalid_client',
       ],
       'missing client_id' => [
-        [RequestOptions::FORM_PARAMS => ['scope' => '']],
+        [RequestOptions::FORM_PARAMS => ['scope' => self::REQUEST_SCOPE]],
         'invalid_request',
       ],
       'array scope in body' => [
@@ -197,7 +222,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     // A valid query value takes precedence over a malformed body value.
     $before = $this->countDeviceCodes();
     $response = $this->httpClient->post($this->buildUrl('/oauth/device_authorization'), [
-      RequestOptions::QUERY => ['scope' => ''],
+      RequestOptions::QUERY => ['scope' => self::REQUEST_SCOPE],
       RequestOptions::FORM_PARAMS => ['client_id' => $client_id, 'scope' => ['bad']],
       RequestOptions::HTTP_ERRORS => FALSE,
     ]);
@@ -206,10 +231,31 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
   }
 
   /**
+   * Refuses a device authorization request that names no scope.
+   *
+   * Needs: the public test consumer and the request scope.
+   * Leaves: one device code issued by the request with a scope.
+   */
+  protected function doDeviceAuthorizationRequiresScope(): void {
+    $before = $this->countDeviceCodes();
+    $this->postDeviceAuthorization();
+    foreach ([[], ['scope' => ' ']] as $scope_parameter) {
+      $response = $this->httpClient->post($this->buildUrl('/oauth/device_authorization'), [
+        RequestOptions::FORM_PARAMS => ['client_id' => $this->consumer->getClientId()] + $scope_parameter,
+        RequestOptions::HTTP_ERRORS => FALSE,
+      ]);
+      $this->assertSame(400, $response->getStatusCode());
+      $this->assertSame('invalid_scope', Json::decode((string) $response->getBody())['error']);
+    }
+    $this->assertSame($before + 1, $this->countDeviceCodes(), 'Only the request with a scope stores a device code.');
+  }
+
+  /**
    * Polls, approves and redeems a device code, then refuses a second use.
    *
    * Needs: the public test consumer and the installed settings.
-   * Leaves: a new user logged in, with one redeemed device code and tokens.
+   * Leaves: a new user with "grant simple_oauth codes" logged in, with one
+   *   redeemed device code and tokens.
    */
   protected function doApprovedCodeIsRedeemedOnce(): void {
     $response = $this->postDeviceAuthorization();
@@ -222,7 +268,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $this->assertSame(400, $pending->getStatusCode());
     $this->assertSame('authorization_pending', Json::decode((string) $pending->getBody())['error']);
 
-    $this->deviceUser = $this->drupalCreateUser();
+    $this->deviceUser = $this->drupalCreateUser(['grant simple_oauth codes']);
     $this->drupalLogin($this->deviceUser);
     $this->drupalGet('/oauth/device');
     $this->reviewAndAuthorize(['user_code' => $data['user_code']]);
@@ -481,7 +527,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
       ->set('device_code_lifetime', 1)->set('max_authorization_attempts', 1)->save();
     $before = $this->countDeviceCodes();
     $response = $this->httpClient->post($this->buildUrl('/oauth/device_authorization'), [
-      RequestOptions::FORM_PARAMS => ['client_id' => $this->consumer->getClientId()],
+      RequestOptions::FORM_PARAMS => ['client_id' => $this->consumer->getClientId(), 'scope' => self::REQUEST_SCOPE],
       RequestOptions::HTTP_ERRORS => FALSE,
     ]);
     $this->assertSame(500, $response->getStatusCode());
@@ -502,10 +548,40 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
   }
 
   /**
+   * Lets only a user with "grant simple_oauth codes" approve a device.
+   *
+   * The user can lose the permission after the review step.
+   *
+   * Needs: the public test consumer and the installed settings.
+   * Leaves: a user without the permission logged in, with one approved and
+   *   one pending device code.
+   */
+  protected function doApprovalNeedsGrantCodesPermission(): void {
+    $approver = $this->drupalCreateUser(['grant simple_oauth codes']);
+    $this->drupalLogin($approver);
+    $approved = $this->requestDeviceAuthorization();
+    $this->drupalGet('/oauth/device');
+    $this->reviewAndAuthorize(['user_code' => $approved['user_code']]);
+
+    $pending = $this->requestDeviceAuthorization();
+    $this->drupalGet('/oauth/device');
+    $this->submitForm(['user_code' => $pending['user_code']], 'Review request');
+    user_role_revoke_permissions($approver->getRoles(TRUE)[0], ['grant simple_oauth codes']);
+    $this->submitForm([], 'Authorize Device');
+    $this->assertSession()->pageTextContains('You do not have permission to authorize devices.');
+    $this->assertNull($this->loadDeviceCode($pending['device_code'])->getUserIdentifier());
+
+    $this->drupalGet('/oauth/device');
+    $this->assertSession()->pageTextContains('You do not have permission to authorize devices.');
+    $this->assertSession()->buttonNotExists('Review request');
+  }
+
+  /**
    * Validates the settings form and issues codes with the saved values.
    *
    * Needs: the installed settings.
-   * Leaves: an administrator logged in. The settings are restored.
+   * Leaves: an administrator who can approve devices logged in. The settings
+   *   are restored.
    */
   protected function doSettingsFormControlsIssuance(): void {
     // Only administrators can open the settings form.
@@ -513,7 +589,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $this->loggedInUser = FALSE;
     $this->drupalGet(self::SETTINGS_PATH);
     $this->assertSession()->statusCodeEquals(403);
-    $this->drupalLogin($this->drupalCreateUser(['administer simple_oauth entities']));
+    $this->drupalLogin($this->drupalCreateUser(['administer simple_oauth entities', 'grant simple_oauth codes']));
     $config = $this->config('simple_oauth_device_flow.settings');
     $initial = $config->getRawData();
     $invalid_values = [
@@ -557,7 +633,8 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
   /**
    * Uses the saved verification URI and verification_uri_complete settings.
    *
-   * Needs: an administrator logged in and the installed settings.
+   * Needs: an administrator who can approve devices logged in and the
+   *   installed settings.
    * Leaves: the alias deleted. The settings are restored.
    */
   protected function doVerificationUriSettings(): void {
@@ -660,7 +737,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
       $config->set('verification_uri', $invalid)->save();
       $before = $this->countDeviceCodes();
       $response = $this->httpClient->post($this->buildUrl('/oauth/device_authorization'), [
-        RequestOptions::FORM_PARAMS => ['client_id' => $this->consumer->getClientId()],
+        RequestOptions::FORM_PARAMS => ['client_id' => $this->consumer->getClientId(), 'scope' => self::REQUEST_SCOPE],
         RequestOptions::HTTP_ERRORS => FALSE,
         RequestOptions::ALLOW_REDIRECTS => FALSE,
       ]);
@@ -731,7 +808,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
   }
 
   /**
-   * Posts a device authorization request for the test consumer.
+   * Posts a device authorization request with the request scope.
    *
    * @return \Psr\Http\Message\ResponseInterface
    *   The response, after a check for status 200.
@@ -740,7 +817,7 @@ final class DeviceFlowFunctionalTest extends BrowserTestBase {
     $response = $this->httpClient->post($this->buildUrl('/oauth/device_authorization'), [
       RequestOptions::FORM_PARAMS => [
         'client_id' => $this->consumer->getClientId(),
-        'scope' => '',
+        'scope' => self::REQUEST_SCOPE,
       ],
       RequestOptions::HTTP_ERRORS => FALSE,
     ]);
