@@ -37,6 +37,7 @@ use Drupal\simple_oauth_server_metadata\Event\ResourceMetadataEvent;
 use Drupal\simple_oauth_server_metadata\Event\ResourceMetadataEvents;
 use Drupal\simple_oauth_server_metadata\Form\ServerMetadataSettingsForm;
 use Drupal\simple_oauth_server_metadata\Service\ClaimsAuthDiscoveryService;
+use Drupal\simple_oauth_server_metadata\Service\ClientAuthenticationService;
 use Drupal\simple_oauth_server_metadata\Service\EndpointDiscoveryService;
 use Drupal\simple_oauth_server_metadata\Service\GrantTypeDiscoveryService;
 use Drupal\simple_oauth_server_metadata\Service\OpenIdConfigurationService;
@@ -47,6 +48,8 @@ use Drupal\user\Entity\Role;
 use Drupal\user\Entity\User;
 use GuzzleHttp\Psr7\ServerRequest;
 use League\OAuth2\Server\CryptKey;
+use League\OAuth2\Server\Entities\ClientEntityInterface as LeagueClientEntityInterface;
+use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Signer\Key\InMemory;
@@ -143,6 +146,7 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
     $this->doBasicEncodedAndLegacyCredentials();
     $this->doAuthenticatedIssuerConsistency();
     $this->doRevocationAuthorityAndPrivacy();
+    $this->doRevocationForUnsavedConsumer();
     $this->doIntrospectionUsesTokenScopedPermissions();
     $this->doStaticScopeAdapter();
     $this->doEndpointsHaveNoLanguagePrefix();
@@ -1671,6 +1675,85 @@ final class MetadataIntegrationKernelTest extends KernelTestBase {
       $request->request->remove('client_id');
       $this->assertSame(401, $controller->revoke($request)->getStatusCode());
     }
+  }
+
+  /**
+   * Tests revocation for a client that a decorated repository serves unsaved.
+   *
+   * Needs: the user, consumer and token entity schemas, and the signing key
+   *   pair configured by doAuthenticatedIssuerConsistency().
+   * Leaves: the "in-code-owner" user and a revoked token of the unsaved
+   *   "in-code" client.
+   */
+  protected function doRevocationForUnsavedConsumer(): void {
+    $user = User::create(['name' => 'in-code-owner', 'status' => 1]);
+    $user->save();
+    $consumer = Consumer::create([
+      'label' => 'In code',
+      'client_id' => 'in-code',
+      'confidential' => TRUE,
+    ]);
+    $repository = new class($consumer) implements ClientRepositoryInterface {
+
+      public function __construct(private readonly Consumer $consumer) {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function getClientEntity(string $clientIdentifier): ?LeagueClientEntityInterface {
+        return $clientIdentifier === $this->consumer->getClientId() ? new ClientEntity($this->consumer) : NULL;
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function validateClient(string $clientIdentifier, ?string $clientSecret, ?string $grantType): bool {
+        return $clientIdentifier === $this->consumer->getClientId()
+          && is_string($clientSecret) && hash_equals('code-secret', $clientSecret);
+      }
+
+    };
+    $controller = new TokenRevocationController(
+      new ClientAuthenticationService($repository),
+      $this->container->get('simple_oauth_server_metadata.token_revocation'),
+      $this->container->get('psr7.http_message_factory'),
+      $this->container->get('logger.channel.simple_oauth'),
+    );
+    $access_tokens = $this->container->get('simple_oauth.repositories.access_token');
+    $issued = $access_tokens->getNewToken(new ClientEntity($consumer), [], (string) $user->id());
+    $issued->setIdentifier(bin2hex(random_bytes(20)));
+    $issued->setExpiryDateTime(new \DateTimeImmutable('+1 hour'));
+    $issued->setPrivateKey(new CryptKey($this->privateKey, NULL, FALSE));
+    $access_tokens->persistNewAccessToken($issued);
+    $value = $issued->toString();
+
+    $entity_type_manager = $this->container->get('entity_type.manager');
+    $this->assertSame([], $entity_type_manager->getStorage('consumer')->loadByProperties(['client_id' => 'in-code']));
+    $storage = $entity_type_manager->getStorage('oauth2_token');
+    $records = $storage->loadByProperties(['value' => $issued->getIdentifier()]);
+    /** @var \Drupal\simple_oauth\Entity\Oauth2Token $record */
+    $record = reset($records);
+    $this->assertTrue($record->get('client')->isEmpty());
+
+    // The stored client identifier binds a token without a consumer reference.
+    $lookup = $this->container->get('simple_oauth_server_metadata.token_lookup');
+    $this->assertSame('in-code', $lookup->resolveToken($value)['client_id'] ?? NULL);
+    foreach (['other-client', NULL] as $stored_client_id) {
+      $record->set('client_id', $stored_client_id)->save();
+      $this->assertNull($lookup->resolveToken($value));
+    }
+    $record->set('client_id', 'in-code')->save();
+
+    $request = Request::create('https://issuer.example/oauth/revoke', 'POST', [
+      'token' => $value,
+      'client_id' => 'in-code',
+      'client_secret' => 'wrong-secret',
+    ]);
+    $this->assertSame(401, $controller->revoke($request)->getStatusCode());
+    $request->request->set('client_secret', 'code-secret');
+    $this->assertSame(200, $controller->revoke($request)->getStatusCode());
+    $storage->resetCache([$record->id()]);
+    $this->assertTrue(Oauth2Token::load($record->id())->isRevoked());
   }
 
   /**

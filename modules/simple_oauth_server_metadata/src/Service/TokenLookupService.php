@@ -147,12 +147,7 @@ final class TokenLookupService {
       return NULL;
     }
 
-    // Cross-check stored ownership when upstream persisted a client reference.
-    $client_reference = $token->get('client')->first();
-    $client = $client_reference?->get('entity')->getValue();
-    if (($client !== NULL && (!$client instanceof ConsumerInterface || $client->getClientId() !== $client_id))
-      || ($client === NULL && $bundle === 'access_token')
-    ) {
+    if (!$this->isBoundToClient($token, $client_id, $bundle)) {
       return NULL;
     }
 
@@ -163,6 +158,46 @@ final class TokenLookupService {
       'issuer' => $issuer,
       'grant_access_token_id' => $grant_access_token_id,
     ];
+  }
+
+  /**
+   * Checks that a stored token belongs to the authenticated client.
+   *
+   * Upstream stores the client identifier on each token, and a consumer
+   * reference only for a saved consumer. A decorated client repository can
+   * serve consumers that are not saved, so their tokens have no reference.
+   *
+   * @param \Drupal\simple_oauth\Entity\Oauth2TokenInterface $token
+   *   The stored token.
+   * @param string $client_id
+   *   The client identifier from the authenticated token representation.
+   * @param string $bundle
+   *   The token bundle: access_token or refresh_token.
+   *
+   * @return bool
+   *   TRUE if no stored value contradicts the client identifier and an access
+   *   token is bound to a client, FALSE otherwise.
+   */
+  private function isBoundToClient(Oauth2TokenInterface $token, string $client_id, string $bundle): bool {
+    $reference = $token->get('client');
+    $client = $reference->first()?->get('entity')->getValue();
+    if ($client !== NULL && (!$client instanceof ConsumerInterface || $client->getClientId() !== $client_id)) {
+      return FALSE;
+    }
+
+    $stored_client_id = (string) $token->get('client_id')->value;
+    if ($stored_client_id !== '' && $stored_client_id !== $client_id) {
+      return FALSE;
+    }
+
+    // An access token must reference a consumer that loads, or have no
+    // reference and a stored client identifier. A reference to a deleted
+    // consumer is rejected.
+    if ($bundle === 'access_token' && $client === NULL) {
+      return $reference->isEmpty() && $stored_client_id !== '';
+    }
+
+    return TRUE;
   }
 
 }
