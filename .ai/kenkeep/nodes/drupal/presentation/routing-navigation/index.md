@@ -13,7 +13,7 @@ _None._
 - Open [**Drupal Redirect entities and events**](practice-drupal-redirect-programmatic-redirects-and-events.md) to learn about: Redirect stores redirects as entities, expects slashless source paths, and exposes lookup and redirect-event extension points. #drupal #seo #redirects #routing
 - Open [**Generate Drupal URLs with Url and Link APIs**](practice-generate-drupal-urls-with-url-and-link-objects.md) to learn about: Use Url, Link, entity helpers, or injected generators instead of bare path strings. #drupal #routing #urls #links
 - Open [**Open Drupal modal routes with AJAX dialog links and commands**](practice-modal-dialog-route-links.md) to learn about: Attach the dialog AJAX library and use valid dialog attributes or AJAX commands for modal behavior. #drupal #routing #ajax #dialogs
-- Open [**Register parameter converters and breadcrumb builders with explicit tags**](practice-parameter-converters-and-breadcrumb-priority.md) to learn about: Custom converters and breadcrumbs rely on explicit service tags, priority ordering, and cache metadata. #drupal #routing #parameters #breadcrumbs
+- Open [**Register parameter converters with explicit tags**](practice-parameter-converters-and-breadcrumb-priority.md) to learn about: Custom parameter converters need an explicit paramconverter tag and priority, and return NULL to produce a 404. #drupal #routing #parameters #breadcrumbs
 
 ## Components (what exists)
 - Open [**Drupal menu navigation uses separate YAML files by link type**](map-drupal-menu-navigation-yaml-files.md) to learn about: Menu links, local tasks, and local actions are declared in dedicated YAML files with route-based keys. #drupal #routing #menus
@@ -23,19 +23,19 @@ _None._
 
 ### #drupal
 - Open [**Register custom plugin managers with default_plugin_manager**](../../architecture/services/practice-register-custom-plugin-managers-with-default-plugin-manager-parent.md) — Custom plugin manager services should use parent: default_plugin_manager, not plain autowiring.
-- Open [**Drupal entity form bases**](../forms/map-drupal-entity-form-bases.md) — Entity forms use ContentEntityForm or EntityForm, register handlers, and access the edited entity through the form object.
 - Open [**Extend Layout Builder With Storage Plugins, Filters, And Events**](../../data-cache/storage-config/practice-extend-layout-builder-with-storage-hooks-events.md) — Use SectionStorage plugins, block plugin filters, events, and access checks for advanced Layout Builder behavior.
+- Open [**Use Paragraphs Behaviors For Type-Level Configuration**](../../data-cache/storage-config/practice-use-paragraphs-behaviors-for-type-configuration.md) — Behaviors add configurable paragraph functionality through plugins without subclassing paragraph entities.
 ### #routing
-- Open [**Use tagged breadcrumb builders for route-specific breadcrumb trails**](../../data-cache/cache-render/practice-custom-breadcrumb-builders.md) — Create a breadcrumb builder when the route needs a trail that differs from the URL-derived default.
+- Open [**Use tagged breadcrumb builders for route-specific breadcrumb trails**](../../data-cache/cache-render/rendering/practice-custom-breadcrumb-builders.md) — Create a breadcrumb builder when the route needs a trail that differs from the URL-derived default.
 - Open [**Drupal menu navigation uses separate YAML files by link type**](map-drupal-menu-navigation-yaml-files.md) — Menu links, local tasks, and local actions are declared in dedicated YAML files with route-based keys.
 - Open [**Drupal route definitions combine paths, defaults, requirements, and options**](map-drupal-route-definition-structure.md) — Routes are declared with path patterns, controller/form defaults, access requirements, and optional parameter metadata.
 ### #ajax
+- Open [**Use Drupal AJAX patterns for forms and dynamic UI**](../forms/practice-use-drupal-ajax-form-patterns.md) — Use #ajax callbacks with wrapper IDs and rebuilds in forms, and Drupal.ajax with AjaxResponse commands for other Drupal-rendered UI updates.
 - Open [**AJAX command reference surface**](../frontend-theme/map-ajax-command-reference-surface.md) — Drupal AJAX responses are ordered command lists executed by Drupal.ajax on the client.
-- Open [**Use Drupal.ajax for dynamic interactions**](../frontend-theme/practice-use-drupal-ajax-for-dynamic-interactions.md) — Use Drupal.ajax and AjaxResponse commands for Drupal-rendered dynamic interactions.
-- Open [**Use Drupal AJAX form patterns**](../forms/practice-use-drupal-ajax-form-patterns.md) — Build Drupal form AJAX with #ajax callbacks, wrapper IDs, AjaxResponse commands, and rebuilds for dynamic items.
+- Open [**Open Drupal modal routes with AJAX dialog links and commands**](practice-modal-dialog-route-links.md) — Attach the dialog AJAX library and use valid dialog attributes or AJAX commands for modal behavior.
 ### #breadcrumbs
-- Open [**Use tagged breadcrumb builders for route-specific breadcrumb trails**](../../data-cache/cache-render/practice-custom-breadcrumb-builders.md) — Create a breadcrumb builder when the route needs a trail that differs from the URL-derived default.
-- Open [**Register parameter converters and breadcrumb builders with explicit tags**](practice-parameter-converters-and-breadcrumb-priority.md) — Custom converters and breadcrumbs rely on explicit service tags, priority ordering, and cache metadata.
+- Open [**Use tagged breadcrumb builders for route-specific breadcrumb trails**](../../data-cache/cache-render/rendering/practice-custom-breadcrumb-builders.md) — Create a breadcrumb builder when the route needs a trail that differs from the URL-derived default.
+- Open [**Register parameter converters with explicit tags**](practice-parameter-converters-and-breadcrumb-priority.md) — Custom parameter converters need an explicit paramconverter tag and priority, and return NULL to produce a 404.
 ### #dialogs
 - Open [**Open Drupal modal routes with AJAX dialog links and commands**](practice-modal-dialog-route-links.md) — Attach the dialog AJAX library and use valid dialog attributes or AJAX commands for modal behavior.
 ### #links
@@ -43,7 +43,7 @@ _None._
 ### #menus
 - Open [**Drupal menu navigation uses separate YAML files by link type**](map-drupal-menu-navigation-yaml-files.md) — Menu links, local tasks, and local actions are declared in dedicated YAML files with route-based keys.
 ### #parameters
-- Open [**Register parameter converters and breadcrumb builders with explicit tags**](practice-parameter-converters-and-breadcrumb-priority.md) — Custom converters and breadcrumbs rely on explicit service tags, priority ordering, and cache metadata.
+- Open [**Register parameter converters with explicit tags**](practice-parameter-converters-and-breadcrumb-priority.md) — Custom parameter converters need an explicit paramconverter tag and priority, and return NULL to produce a 404.
 ### #redirects
 - Open [**Drupal Redirect entities and events**](practice-drupal-redirect-programmatic-redirects-and-events.md) — Redirect stores redirects as entities, expects slashless source paths, and exposes lookup and redirect-event extension points.
 ### #routes

@@ -23,16 +23,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-When altering forms, prefer the narrowest hook that matches the intent: a specific form alter for one form, a base form ID alter such as form_node_form_alter for all node entity forms, and generic form_alter only for broad cross-form changes.
+Use the narrowest alter hook: a form-specific alter such as `mymodule_form_user_login_form_alter()` for one form, a base form ID alter such as `form_node_form_alter` for all node forms, and generic `hook_form_alter()` only for cross-form changes with explicit filtering.
 
-For entity forms, get the entity from $form_state->getFormObject()->getEntity() only after confirming the form object supports entity access. Add validation and submit handlers through #validate and #submit; use array_unshift() for validation that must run before the form's own validators.
+In entity forms, call `$form_state->getFormObject()->getEntity()` only after confirming the form object supports entity access. Add handlers through `#validate` and `#submit`; `array_unshift()` a validator that must run before the form's own.
 
-Use #states for client-side conditional visibility, required states, and enabled states, but always enforce required business rules with server-side validation too.
+`#states` handles client-side visibility, required, and enabled states, but enforce required business rules on the server too.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-validate-input-server-side](../../security/input-output/practice-validate-input-server-side.md)
+- Related: [practice-validate-input-server-side](../../security/input-output/input-files/practice-validate-input-server-side.md)
 - Related: [map-drupal-entity-form-bases](map-drupal-entity-form-bases.md)
 - Related: [map-drupal-form-building-patterns](map-drupal-form-building-patterns.md)
 <!-- kk:related:end -->

@@ -25,18 +25,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-Views plugins live under `Plugin\views\<type>` for handler types such as field, filter, sort, argument, area, and relationship. In Drupal 10.2+ and 11, prefer the relevant Views PHP 8 attribute, such as `#[ViewsField(...)]` or `#[ViewsFilter(...)]`; annotation examples are legacy-compatible but not the current style.
+Views handlers live in `Plugin/views/<type>/` (field, filter, sort, argument, area, relationship). On Drupal 10.2+ use the Views attribute, such as `#[ViewsField(...)]` or `#[ViewsFilter(...)]`; annotations are legacy. Register handlers in `hook_views_data()` or `hook_views_data_alter()`.
 
-Register handlers in `hook_views_data()` or `hook_views_data_alter()`, and place each handler in the matching `Plugin/views/<type>/` directory.
-
-Call `ensureMyTable()` before query operations that rely on `$this->tableAlias`. Remember that `$this->realField` is the actual database column, while `$this->field` is the Views field ID.
+Call `ensureMyTable()` before query operations that use `$this->tableAlias`. `$this->realField` is the database column; `$this->field` is the Views field ID.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-derivative-plugins-generate-dynamic-plugin-instances](../../architecture/plugins/map-derivative-plugins-generate-dynamic-plugin-instances.md)
 - Related: [map-drupal-mail-flow](../../architecture/services/map-drupal-mail-flow.md)
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

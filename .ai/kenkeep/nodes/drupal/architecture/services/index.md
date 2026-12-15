@@ -18,31 +18,26 @@ _None._
 - Open [**Advanced Drupal service patterns**](map-advanced-drupal-service-patterns.md) to learn about: Advanced service definitions cover factories, decorators, tagged collectors, HTTP clients, and service providers. #drupal #services #di
 - Open [**Drupal mail flow**](map-drupal-mail-flow.md) to learn about: MailManager builds messages with hook_mail(), resolves a mail plugin, formats the body, and sends or captures output. #drupal #mail #plugins
 - Open [**Drupal service definitions and common services**](map-drupal-service-definitions-and-common-services.md) to learn about: Module services are PHP classes registered in services.yml with injected core services and optional parameters. #drupal #services #di
-- Open [**Symfony events and custom events**](map-symfony-events-and-custom-events.md) to learn about: Drupal event subscribers listen to kernel or custom events through EventSubscriberInterface services. #drupal #events #services
 
 ## By topic
 
 ### #drupal
 - Open [**Register custom plugin managers with default_plugin_manager**](practice-register-custom-plugin-managers-with-default-plugin-manager-parent.md) — Custom plugin manager services should use parent: default_plugin_manager, not plain autowiring.
-- Open [**Drupal entity form bases**](../../presentation/forms/map-drupal-entity-form-bases.md) — Entity forms use ContentEntityForm or EntityForm, register handlers, and access the edited entity through the form object.
 - Open [**Extend Layout Builder With Storage Plugins, Filters, And Events**](../../data-cache/storage-config/practice-extend-layout-builder-with-storage-hooks-events.md) — Use SectionStorage plugins, block plugin filters, events, and access checks for advanced Layout Builder behavior.
+- Open [**Use Paragraphs Behaviors For Type-Level Configuration**](../../data-cache/storage-config/practice-use-paragraphs-behaviors-for-type-configuration.md) — Behaviors add configurable paragraph functionality through plugins without subclassing paragraph entities.
 ### #services
 - Open [**Advanced Drupal service patterns**](map-advanced-drupal-service-patterns.md) — Advanced service definitions cover factories, decorators, tagged collectors, HTTP clients, and service providers.
 - Open [**Drupal service definitions and common services**](map-drupal-service-definitions-and-common-services.md) — Module services are PHP classes registered in services.yml with injected core services and optional parameters.
-- Open [**Cache computed service data with CacheBackendInterface**](../../data-cache/cache-render/practice-cache-computed-service-data-with-cachebackendinterface.md) — Use CacheBackendInterface in services for computed data and attach tags for invalidation across bins.
+- Open [**Cache computed service data with CacheBackendInterface**](../../data-cache/cache-render/cache-metadata/practice-cache-computed-service-data-with-cachebackendinterface.md) — Use CacheBackendInterface in services for computed data and attach tags for invalidation across bins.
 ### #plugins
 - Open [**Derivative plugins generate dynamic plugin instances**](../plugins/map-derivative-plugins-generate-dynamic-plugin-instances.md) — A deriver creates multiple plugin definitions from one base plugin using dynamic data.
 - Open [**Drupal mail flow**](map-drupal-mail-flow.md) — MailManager builds messages with hook_mail(), resolves a mail plugin, formats the body, and sends or captures output.
-- Open [**Alter and debug plugin definitions through managers**](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md) — Use plugin alter hooks, Drush generators, and manager inspection commands for plugin definition work.
+- Open [**Alter and debug plugin definitions through managers**](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md) — Use plugin alter hooks, Drush generators, and manager inspection commands for plugin definition work.
 ### #di
 - Open [**Advanced Drupal service patterns**](map-advanced-drupal-service-patterns.md) — Advanced service definitions cover factories, decorators, tagged collectors, HTTP clients, and service providers.
 - Open [**Drupal service definitions and common services**](map-drupal-service-definitions-and-common-services.md) — Module services are PHP classes registered in services.yml with injected core services and optional parameters.
-- Open [**Use autowired Symfony Console Drush commands**](../../tooling/practice-use-autowired-attribute-drush-commands.md) — Build Drush 13.7+/14 commands with Symfony Console attributes, AutowireTrait, and constructor injection.
 ### #dependency-injection
 - Open [**Inject services into plugins with ContainerFactoryPluginInterface**](practice-inject-services-into-plugins-with-container-factory.md) — Plugins that need services should use create() and constructor injection instead of static Drupal service calls.
-### #events
-- Open [**Symfony events and custom events**](map-symfony-events-and-custom-events.md) — Drupal event subscribers listen to kernel or custom events through EventSubscriberInterface services.
-- Open [**Use subscribers for events, entity hooks for entities**](../hooks-events/practice-use-event-subscribers-for-events-not-entity-operations.md) — Event subscribers are documented for kernel, config, and custom events; entity operations should use entity hooks instead.
 ### #logging
 - Open [**Use dedicated PSR-3 logger channels**](practice-use-dedicated-psr3-logger-channels.md) — Define one logger channel per module and inject that channel as Psr\\Log\\LoggerInterface.
 ### #mail

@@ -22,15 +22,15 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Advanced Drupal service patterns include factories that create typed services, decorators that wrap existing services with `decorates` and `@.inner`, tagged services collected with `!tagged_iterator`, and HTTP clients configured through injected `http_client`, logger channels, and parameters.
+Advanced service definitions include factories for typed services, decorators (`decorates` with `@.inner`), tagged services collected with `!tagged_iterator`, and HTTP clients built from injected `http_client`, logger channels, and parameters.
 
-Modules can alter the container with a service provider class named `{ModuleName}ServiceProvider.php` in `src/`. `register()` runs during container building to add compiler passes or definitions, while `alter()` runs after module registration to modify or replace existing service definitions.
+A `{ModuleName}ServiceProvider.php` class in `src/` alters the container: `register()` adds compiler passes or definitions during container building, and `alter()` modifies or replaces existing definitions after module registration.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-drupal-service-definitions-and-common-services](map-drupal-service-definitions-and-common-services.md)
-- Related: [practice-cache-computed-service-data-with-cachebackendinterface](../../data-cache/cache-render/practice-cache-computed-service-data-with-cachebackendinterface.md)
+- Related: [practice-cache-computed-service-data-with-cachebackendinterface](../../data-cache/cache-render/cache-metadata/practice-cache-computed-service-data-with-cachebackendinterface.md)
 - Related: [practice-register-custom-plugin-managers-with-default-plugin-manager-parent](practice-register-custom-plugin-managers-with-default-plugin-manager-parent.md)
 <!-- kk:related:end -->
 

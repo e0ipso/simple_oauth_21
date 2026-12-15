@@ -16,23 +16,17 @@ kk_derived_from:
   - 'https://github.com/drush-ops/drush/blob/14.x/includes/batch.inc'
 kk_relates_to:
   - practice-define-drush-commands-with-attributes-and-autowiring
-  - practice-use-autowired-attribute-drush-commands
-  - map-developer-tools-drush-docs-map
 kk_depends_on: []
 kk_confidence: medium
 ---
-Custom Drush commands should use Symfony Console IO and Drush formatter helpers for user interaction and output. In legacy `DrushCommands` commandfiles, `$this->io()`, `$this->output()`, and `$this->logger()` remain available; in current Symfony Console commands, use `SymfonyStyle`, injected logging, `FormatterTrait`, and structured data such as `RowsOfFields` when callers may request table, JSON, YAML, or CSV output.
+Commands interact through Symfony Console IO and Drush formatters. Current commands use `SymfonyStyle`, injected logging, `FormatterTrait`, and structured data such as `RowsOfFields` so callers can request table, JSON, YAML, or CSV; legacy `DrushCommands` files still have `$this->io()`, `$this->output()`, and `$this->logger()`.
 
-For destructive operations, prompt for confirmation and abort with `UserAbortException` when the user declines. For large imports or processing jobs, wire commands through Drupal batch operations and `drush_backend_batch_process()`.
-
-Validate command input in `configure()`, `interact()`, `execute()`, or Drush validation attributes/listeners when arguments refer to plugin IDs or other constrained project values, and return `Command::SUCCESS` or `Command::FAILURE` exit codes when checks can fail.
+Confirm destructive operations and throw `UserAbortException` on decline. Run large jobs through Drupal batches and `drush_backend_batch_process()`. Validate constrained input, such as plugin IDs, in `configure()`, `interact()`, `execute()`, or Drush validation attributes/listeners, and return `Command::SUCCESS` or `Command::FAILURE`.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [practice-define-drush-commands-with-attributes-and-autowiring](practice-define-drush-commands-with-attributes-and-autowiring.md)
-- Related: [practice-use-autowired-attribute-drush-commands](practice-use-autowired-attribute-drush-commands.md)
-- Related: [map-developer-tools-drush-docs-map](map-developer-tools-drush-docs-map.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

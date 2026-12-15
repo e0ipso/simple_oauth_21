@@ -24,14 +24,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-If the project already uses drupal/redirect to create and manage HTTP redirects, work with it as follows. Do not add a dependency on `redirect` only because this node recommends it. In a contrib module, add it only when the module's own feature cannot work without it. Programmatic redirects are Redirect entities with redirect_source, redirect_redirect, and status_code; source paths should omit the leading slash, while destinations can use forms such as internal:/path or entity:node/1. For lookups, prefer the redirect.repository service methods such as findBySourcePath() or findMatchingRedirect(). To customize redirect handling, subscribe to RedirectEvents::REDIRECT and inspect or modify the RedirectEvent. Enable the redirect_404 submodule when 404 handling should feed redirect creation or management.
+If the project already uses `drupal/redirect`, work with it as follows. This alone does not justify a dependency on `redirect` (see the contrib dependencies node).
+
+Redirects are Redirect entities with `redirect_source` (no leading slash), `redirect_redirect` (such as `internal:/path` or `entity:node/1`), and `status_code`. Look them up through `redirect.repository`, such as `findBySourcePath()` or `findMatchingRedirect()`. Customize handling by subscribing to `RedirectEvents::REDIRECT` and changing the `RedirectEvent`. Enable `redirect_404` to manage redirects from 404s.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-drupal-menu-navigation-yaml-files](map-drupal-menu-navigation-yaml-files.md)
 - Related: [map-drupal-route-definition-structure](map-drupal-route-definition-structure.md)
-- Related: [practice-custom-breadcrumb-builders](../../data-cache/cache-render/practice-custom-breadcrumb-builders.md)
+- Related: [practice-custom-breadcrumb-builders](../../data-cache/cache-render/rendering/practice-custom-breadcrumb-builders.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

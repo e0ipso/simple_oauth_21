@@ -23,9 +23,9 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Content translation work should treat translations as optional per entity and language. Use `hasTranslation($langcode)` before `getTranslation($langcode)`, because `getTranslation()` throws when the translation does not exist. Use `getTranslationLanguages()` to inspect available translations, `addTranslation()` plus `save()` to create one, and `getUntranslated()` when the default-language entity is needed.
+Translations are optional per entity and language. Call `hasTranslation($langcode)` before `getTranslation($langcode)`, which throws when the translation is missing. Use `getTranslationLanguages()` to list translations, `addTranslation()` plus `save()` to create one, and `getUntranslated()` for the default language.
 
-Content language can come from `languageManager()->getCurrentLanguage(LanguageInterface::TYPE_CONTENT)`. Entity queries can filter on `langcode` when language-specific rows are required, but loaded entities still need the correct translation object; use `getTranslation()` after checking availability or `entity.repository` translation helpers for context-aware rendering. Field translatability is configured per field, so do not assume every field follows the entity's translation state.
+Get the content language from `languageManager()->getCurrentLanguage(LanguageInterface::TYPE_CONTENT)`. Entity queries can filter on `langcode`, but loaded entities still need the right translation object: `getTranslation()` after the check, or `entity.repository` helpers for context-aware rendering. Translatability is per field; do not assume every field follows the entity.
 
 <!-- kk:related:start -->
 # Related

@@ -17,23 +17,21 @@ kk_derived_from:
   - 'https://www.drupal.org/project/layout_paragraphs'
 kk_relates_to:
   - map-paragraphs-advanced-layout-library-performance
-  - map-paragraphs-structured-content-composition
-  - practice-batch-load-entities-after-querying-ids
+  - practice-prefer-entity-query-for-entity-retrieval
 kk_depends_on: []
 kk_confidence: high
 ---
-Keep Paragraphs nesting shallow for performance. A workable shape is `node -> paragraph -> paragraph`; deeper nesting should be justified because revision loading and editing forms become more expensive.
+Keep nesting shallow, such as `node -> paragraph -> paragraph`; justify anything deeper, because revision loading and edit forms get more expensive.
 
-Entity Reference Revisions can grow paragraph revision history as host content is revised. Plan retention with a reference-aware cleanup strategy; do not delete paragraph revisions blindly because older host revisions may still point at them. Large paragraph forms may also need module updates, patches, or simpler component models.
+Entity Reference Revisions grows paragraph revision history with every host revision. Plan reference-aware cleanup; never delete paragraph revisions blindly, because older host revisions may still point at them. Large forms may need module updates, patches, or simpler component models.
 
-For many paragraphs, set the form display widget's default edit mode to `closed` so items are collapsed by default; `preview` shows rendered previews, and `open` keeps edit forms expanded.
+With many paragraphs, set the widget's default edit mode to `closed` (collapsed); `preview` shows rendered previews and `open` keeps forms expanded.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-paragraphs-advanced-layout-library-performance](map-paragraphs-advanced-layout-library-performance.md)
-- Related: [map-paragraphs-structured-content-composition](map-paragraphs-structured-content-composition.md)
-- Related: [practice-batch-load-entities-after-querying-ids](../entities-fields/practice-batch-load-entities-after-querying-ids.md)
+- Related: [practice-prefer-entity-query-for-entity-retrieval](../entities-fields/practice-prefer-entity-query-for-entity-retrieval.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

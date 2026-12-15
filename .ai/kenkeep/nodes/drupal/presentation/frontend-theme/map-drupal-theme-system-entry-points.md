@@ -23,18 +23,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-The Drupal theme system registers theme hooks with `hook_theme()`, maps them to Twig templates such as `templates/mymodule-item.html.twig`, and lets preprocess functions modify variables before rendering.
+`hook_theme()` registers theme hooks and maps them to Twig templates such as `templates/mymodule-item.html.twig`; preprocess functions adjust variables before rendering. Use hook-specific preprocess for custom hooks and entity preprocess, such as `mymodule_preprocess_node()`, for existing ones. Suggestion hooks return more specific templates based on variables.
 
-Use hook-specific preprocess functions for custom theme hooks and entity preprocess functions, such as `mymodule_preprocess_node()`, for existing Drupal theme hooks. Theme suggestion hooks can return more specific template suggestions based on variables.
-
-Drupal Twig exposes helpers such as the `t` filter, `path()` function, `attach_library()`, and `without()` filter for translation, URLs, asset attachment, and excluding fields from rendered content.
+Twig helpers: the `t` filter, `path()`, `attach_library()`, and the `without()` filter to exclude fields.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-account-for-layout-builder-overrides](../../data-cache/cache-render/practice-account-for-layout-builder-overrides.md)
+- Related: [practice-account-for-layout-builder-overrides](../../data-cache/cache-render/rendering/practice-account-for-layout-builder-overrides.md)
 - Related: [practice-align-content-entity-keys-with-base-fields](../../content-model/layout-paragraphs/practice-align-content-entity-keys-with-base-fields.md)
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

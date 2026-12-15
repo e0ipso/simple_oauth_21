@@ -21,9 +21,9 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-Default classes to `final` unless the class is explicitly designed as an extension point. Use non-final or abstract classes only when inheritance is part of the intended API.
+Make classes `final` unless inheritance is part of the intended API; only then use non-final or abstract classes.
 
-Use constructor property promotion for injected dependencies, preferably with `private readonly` properties. This reduces boilerplate, makes dependencies clear, and keeps injected collaborators immutable after construction.
+Inject dependencies through constructor property promotion, preferably `private readonly`, so they are explicit and immutable after construction.
 
 <!-- kk:related:start -->
 # Related

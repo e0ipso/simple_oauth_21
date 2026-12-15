@@ -19,25 +19,32 @@ kk_derived_from:
     https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21DefaultsSectionStorage.php/class/DefaultsSectionStorage/11.x
   - >-
     https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21OverridesSectionStorage.php/class/OverridesSectionStorage/11.x
+  - 'https://www.drupal.org/project/layout_builder_restrictions'
+  - 'https://www.drupal.org/project/layout_builder_styles'
+  - 'https://www.drupal.org/project/layout_builder_component_attributes'
 kk_relates_to:
   - practice-account-for-layout-builder-overrides
   - practice-align-content-entity-keys-with-base-fields
   - practice-define-layout-plugins-by-complexity
+  - practice-extend-layout-builder-with-storage-hooks-events
 kk_depends_on: []
-kk_confidence: high
+kk_confidence: medium
 ---
-Layout Builder is the core Drupal module for visual page assembly, placing drag-and-drop blocks into layout regions. It is used for content type defaults, per-entity overrides, and landing pages.
+Layout Builder is the core module for visual page assembly: blocks dragged into layout regions, for content type defaults, per-entity overrides, and landing pages.
 
-Layout Builder stores default layouts on entity view display configuration through `DefaultsSectionStorage`; per-entity layouts use `OverridesSectionStorage` and entity field storage. A `Section` contains the layout plugin, layout settings, and `SectionComponent` block instances assigned to regions.
+Defaults live on entity view display config through `DefaultsSectionStorage`; per-entity layouts use `OverridesSectionStorage` and entity field storage. A `Section` holds the layout plugin, its settings, and `SectionComponent` block instances in regions.
 
-On a site, enable it from `/admin/structure/types/manage/{type}/display` by turning on `Use Layout Builder`; only enable per-content customization when individual entity overrides are needed.
+Enable it at `/admin/structure/types/manage/{type}/display` with `Use Layout Builder`; enable per-content customization only when entities need their own layouts.
+
+Companion contrib modules: Layout Builder Restrictions limits blocks per bundle or region, Layout Builder Styles adds UI-managed CSS classes to sections and blocks, and Layout Builder Component Attributes sets HTML attributes on components.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-account-for-layout-builder-overrides](../../data-cache/cache-render/practice-account-for-layout-builder-overrides.md)
+- Related: [practice-account-for-layout-builder-overrides](../../data-cache/cache-render/rendering/practice-account-for-layout-builder-overrides.md)
 - Related: [practice-align-content-entity-keys-with-base-fields](practice-align-content-entity-keys-with-base-fields.md)
 - Related: [practice-define-layout-plugins-by-complexity](practice-define-layout-plugins-by-complexity.md)
+- Related: [practice-extend-layout-builder-with-storage-hooks-events](../../data-cache/storage-config/practice-extend-layout-builder-with-storage-hooks-events.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->
@@ -47,4 +54,7 @@ On a site, enable it from `/admin/structure/types/manage/{type}/display` by turn
 [2] [https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21SectionComponent.php/class/SectionComponent/11.x](https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21SectionComponent.php/class/SectionComponent/11.x)
 [3] [https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21DefaultsSectionStorage.php/class/DefaultsSectionStorage/11.x](https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21DefaultsSectionStorage.php/class/DefaultsSectionStorage/11.x)
 [4] [https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21OverridesSectionStorage.php/class/OverridesSectionStorage/11.x](https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21OverridesSectionStorage.php/class/OverridesSectionStorage/11.x)
+[5] [https://www.drupal.org/project/layout_builder_restrictions](https://www.drupal.org/project/layout_builder_restrictions)
+[6] [https://www.drupal.org/project/layout_builder_styles](https://www.drupal.org/project/layout_builder_styles)
+[7] [https://www.drupal.org/project/layout_builder_component_attributes](https://www.drupal.org/project/layout_builder_component_attributes)
 <!-- kk:citations:end -->

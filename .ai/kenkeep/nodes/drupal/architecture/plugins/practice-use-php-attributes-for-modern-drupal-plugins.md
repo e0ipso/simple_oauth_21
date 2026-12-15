@@ -22,18 +22,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-For Drupal 10.2 and later, prefer PHP attributes when the plugin manager supports attribute discovery. Annotations remain supported for backward compatibility, especially for plugin types that have not been updated.
+On Drupal 10.2+, use PHP attributes when the plugin manager supports attribute discovery. Annotations remain for backward compatibility and for plugin types not yet converted.
 
-Place plugins in the correct namespace and directory for their plugin type, such as `Drupal\mymodule\Plugin\Block` for blocks, `Drupal\mymodule\Plugin\Field\FieldWidget` for field widgets, and `Drupal\mymodule\Plugin\views\filter` for Views filters.
-
-Use strict types, type hints, constructor property promotion, final plugin classes, and explicit cache metadata in build arrays.
+Put each plugin in its type's namespace, such as `Drupal\mymodule\Plugin\Block`, `Drupal\mymodule\Plugin\Field\FieldWidget`, or `Drupal\mymodule\Plugin\views\filter`.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-derivative-plugins-generate-dynamic-plugin-instances](map-derivative-plugins-generate-dynamic-plugin-instances.md)
 - Related: [map-drupal-mail-flow](../services/map-drupal-mail-flow.md)
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

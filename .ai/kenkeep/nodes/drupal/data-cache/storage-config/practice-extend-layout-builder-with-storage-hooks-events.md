@@ -19,22 +19,20 @@ kk_derived_from:
 kk_relates_to:
   - map-derivative-plugins-generate-dynamic-plugin-instances
   - map-drupal-mail-flow
-  - map-layout-builder-companion-modules
+  - map-layout-builder-page-assembly
 kk_depends_on: []
 kk_confidence: high
 ---
-For non-entity layout contexts such as custom configuration pages, create a custom `SectionStorage` plugin extending `SectionStorageBase`. The plugin should provide a storage id, return a `SectionListInterface` implementation, and can declare that it handles permission checks.
+For layouts outside entities, such as a configuration page, write a `SectionStorage` plugin extending `SectionStorageBase`: it provides a storage ID, returns a `SectionListInterface`, and can declare that it handles permission checks.
 
-Filter blocks available in Layout Builder with `hook_plugin_filter_block__layout_builder_alter()`. Customize rendered components by subscribing to `LayoutBuilderEvents::SECTION_COMPONENT_BUILD_RENDER_ARRAY` and updating the build array on the event.
-
-Use Layout Builder permissions for administrative access, and call `$section_storage->access('view')` for programmatic access checks.
+Filter available blocks with `hook_plugin_filter_block__layout_builder_alter()`. Change rendered components by subscribing to `LayoutBuilderEvents::SECTION_COMPONENT_BUILD_RENDER_ARRAY` and editing the event's build. Use Layout Builder permissions for admin access and `$section_storage->access('view')` for programmatic checks.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-derivative-plugins-generate-dynamic-plugin-instances](../../architecture/plugins/map-derivative-plugins-generate-dynamic-plugin-instances.md)
 - Related: [map-drupal-mail-flow](../../architecture/services/map-drupal-mail-flow.md)
-- Related: [map-layout-builder-companion-modules](../../content-model/layout-paragraphs/map-layout-builder-companion-modules.md)
+- Related: [map-layout-builder-page-assembly](../../content-model/layout-paragraphs/map-layout-builder-page-assembly.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

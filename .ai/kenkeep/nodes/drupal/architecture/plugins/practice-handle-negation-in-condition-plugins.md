@@ -24,18 +24,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-Condition plugins live under `Plugin\Condition` and use the `#[Condition(...)]` attribute. They are used for block visibility and other context-aware plugin behavior.
+Condition plugins live under `Plugin\Condition` with the `#[Condition(...)]` attribute and serve block visibility and other context-aware behavior.
 
-Always account for `isNegated()` in `evaluate()` so the condition behaves correctly when configured as a negative condition.
-
-Use the plugin configuration methods when the condition needs settings, and have `summary()` return a human-readable translated summary, usually via `$this->t()`.
+`evaluate()` must respect `isNegated()`. Use the plugin configuration methods for settings, and return a translated human-readable `summary()`, usually via `$this->t()`.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-derivative-plugins-generate-dynamic-plugin-instances](map-derivative-plugins-generate-dynamic-plugin-instances.md)
 - Related: [map-drupal-mail-flow](../services/map-drupal-mail-flow.md)
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

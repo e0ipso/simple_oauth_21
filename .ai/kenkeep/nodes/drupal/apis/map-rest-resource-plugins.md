@@ -18,22 +18,22 @@ kk_derived_from:
   - >-
     https://api.drupal.org/api/drupal/core%21modules%21rest%21src%21ModifiedResourceResponse.php/class/ModifiedResourceResponse/11.x
 kk_relates_to:
-  - map-jsonrpc-method-plugins
+  - practice-use-jsonrpc-for-business-logic
   - practice-alter-and-debug-plugin-definitions-through-managers
-  - practice-build-configurable-and-context-aware-plugins-with-cache-contexts
+  - practice-set-cache-metadata-on-block-plugin-builds
 kk_depends_on: []
 kk_confidence: medium
 ---
-Custom REST resources live under the `Plugin\rest\resource` namespace and extend `ResourceBase`. Drupal 10/11 support the `#[RestResource]` attribute with an ID, label, and URI paths such as canonical and create endpoints; annotation examples are legacy-compatible.
+Custom REST resources live in the `Plugin\rest\resource` namespace and extend `ResourceBase`. Drupal 10/11 use the `#[RestResource]` attribute with an ID, label, and URI paths such as canonical and create; annotations are legacy.
 
-REST resource behavior is enabled through configuration like `rest.resource.mymodule_items.yml`, where methods, formats, and authentication providers are declared. Read operations can return `ResourceResponse` with cacheable dependencies, while mutations can return `ModifiedResourceResponse` with an explicit status such as 201.
+Configuration such as `rest.resource.mymodule_items.yml` enables the resource and declares methods, formats, and authentication providers. Reads return `ResourceResponse` with cacheable dependencies; mutations return `ModifiedResourceResponse` with an explicit status such as 201.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [map-jsonrpc-method-plugins](map-jsonrpc-method-plugins.md)
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
-- Related: [practice-build-configurable-and-context-aware-plugins-with-cache-contexts](../data-cache/cache-render/practice-build-configurable-and-context-aware-plugins-with-cache-contexts.md)
+- Related: [practice-use-jsonrpc-for-business-logic](practice-use-jsonrpc-for-business-logic.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-set-cache-metadata-on-block-plugin-builds](../data-cache/cache-render/cache-metadata/practice-set-cache-metadata-on-block-plugin-builds.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

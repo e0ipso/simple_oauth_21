@@ -22,22 +22,22 @@ kk_derived_from:
 kk_relates_to:
   - practice-guard-jsonrpc-entity-crud-access
   - map-drupal-entity-form-bases
-  - map-jsonrpc-method-plugins
+  - practice-use-jsonrpc-for-business-logic
 kk_depends_on: []
 kk_confidence: high
 ---
-If the site already enables the core JSON:API module, use it for entity CRUD over `/jsonapi/{entity_type}/{bundle}` and `/jsonapi/{entity_type}/{bundle}/{uuid}`. The documented operations cover GET, POST, PATCH, and DELETE for article nodes, plus relationship endpoints for reading, adding, replacing, and removing related resources.
+If the site already enables core JSON:API, use it for entity CRUD at `/jsonapi/{entity_type}/{bundle}` and `/jsonapi/{entity_type}/{bundle}/{uuid}`: GET, POST, PATCH, DELETE, plus relationship endpoints to read, add, replace, and remove related resources.
 
-Keep JSON:API request details aligned with the documented gotchas: item paths use UUIDs rather than entity IDs, write requests should include `Content-Type: application/vnd.api+json`, file uploads use `application/octet-stream`, and filter access should be controlled with `hook_jsonapi_entity_filter_access()`, `hook_jsonapi_ENTITY_TYPE_filter_access()`, or `hook_jsonapi_entity_field_filter_access()`. JSON:API Extras is the contrib option for custom resource paths, disabled resources, field aliases, and enhancers.
+Item paths use UUIDs, not IDs. Writes send `Content-Type: application/vnd.api+json`; file uploads use `application/octet-stream`. Control filter access with `hook_jsonapi_entity_filter_access()`, `hook_jsonapi_ENTITY_TYPE_filter_access()`, or `hook_jsonapi_entity_field_filter_access()`. JSON:API Extras adds custom paths, disabled resources, field aliases, and enhancers.
 
-JSON:API exposes entities without module code, so a contrib module does not need it to make its entities available. Do not add a dependency on `jsonapi` or `jsonapi_extras` only because this node recommends it. In a contrib module, add it only when the module's own feature cannot work without it.
+JSON:API exposes entities without module code, so a contrib module never needs it for that. This alone does not justify a dependency on `jsonapi` or `jsonapi_extras` (see the contrib dependencies node).
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [practice-guard-jsonrpc-entity-crud-access](practice-guard-jsonrpc-entity-crud-access.md)
 - Related: [map-drupal-entity-form-bases](../presentation/forms/map-drupal-entity-form-bases.md)
-- Related: [map-jsonrpc-method-plugins](map-jsonrpc-method-plugins.md)
+- Related: [practice-use-jsonrpc-for-business-logic](practice-use-jsonrpc-for-business-logic.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

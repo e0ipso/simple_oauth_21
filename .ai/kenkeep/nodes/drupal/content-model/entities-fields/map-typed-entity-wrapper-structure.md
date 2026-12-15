@@ -15,20 +15,20 @@ kk_derived_from:
 kk_relates_to:
   - practice-keep-business-logic-out-of-entity-classes
   - practice-align-content-entity-keys-with-base-fields
-  - practice-batch-load-entities-after-querying-ids
+  - practice-prefer-entity-query-for-entity-retrieval
 kk_depends_on: []
 kk_confidence: medium
 ---
-Typed Entity wrappers are modeled as classes extending `WrappedEntityBase`, commonly placed under `src/WrappedEntities`, with a matching interface when needed.
+Typed Entity wrappers extend `WrappedEntityBase`, usually in `src/WrappedEntities`, with an interface when needed.
 
-Current Typed Entity repositories are plugins that extend `TypedRepositoryBase` and are commonly placed under `src/Plugin/TypedRepositories`. Repository finder methods return wrapped entities from methods such as `findPending()` or `findByAuthor()`. Older service-style repository examples are useful migration references, not the current default pattern.
+Repositories are plugins that extend `TypedRepositoryBase`, usually in `src/Plugin/TypedRepositories`, with finder methods such as `findPending()` or `findByAuthor()` that return wrapped entities. Older service-style repositories are migration references only.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [practice-keep-business-logic-out-of-entity-classes](practice-keep-business-logic-out-of-entity-classes.md)
 - Related: [practice-align-content-entity-keys-with-base-fields](../layout-paragraphs/practice-align-content-entity-keys-with-base-fields.md)
-- Related: [practice-batch-load-entities-after-querying-ids](practice-batch-load-entities-after-querying-ids.md)
+- Related: [practice-prefer-entity-query-for-entity-retrieval](practice-prefer-entity-query-for-entity-retrieval.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

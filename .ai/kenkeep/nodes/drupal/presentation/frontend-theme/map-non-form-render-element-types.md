@@ -25,18 +25,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Non-form render elements are used anywhere render arrays are returned, including controllers and preprocess functions. Common element types include `html_tag`, `inline_template`, `container`, `link`, `more_link`, `status_messages`, `pager`, `dropbutton`, and `operations`.
+Non-form render elements work in any render array, including controllers and preprocess: `html_tag`, `inline_template`, `container`, `link`, `more_link`, `status_messages`, `pager`, `dropbutton`, `operations`. Without a dedicated `#type`, use `#markup`, `#plain_text`, `#prefix`, and `#suffix`; use `#theme` for a template registered in `hook_theme()`.
 
-Use `#markup`, `#plain_text`, `#prefix`, and `#suffix` as shortcuts when no dedicated `#type` is needed. Use `#theme` to invoke a custom Twig template registered with `hook_theme()`.
-
-Important constraints from the reference: `#markup` and `html_tag` values are XSS-filtered unless trusted markup is used, Twig context variables are auto-escaped, `link` requires a `Drupal\Core\Url` object, and lazy builder arguments must be scalar values only.
+Constraints: `#markup` and `html_tag` values are XSS-filtered unless markup is trusted, Twig variables are auto-escaped, `link` needs a `Drupal\Core\Url` object, and lazy builder arguments must be scalars.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-build-render-arrays-with-cache-metadata](../../data-cache/cache-render/practice-build-render-arrays-with-cache-metadata.md)
+- Related: [practice-build-render-arrays-with-cache-metadata](../../data-cache/cache-render/cache-metadata/practice-build-render-arrays-with-cache-metadata.md)
 - Related: [practice-define-layout-plugins-by-complexity](../../content-model/layout-paragraphs/practice-define-layout-plugins-by-complexity.md)
-- Related: [practice-use-cacheable-dependencies-for-render-cache-metadata](../../data-cache/cache-render/practice-use-cacheable-dependencies-for-render-cache-metadata.md)
+- Related: [practice-use-cacheable-dependencies-for-render-cache-metadata](../../data-cache/cache-render/cache-metadata/practice-use-cacheable-dependencies-for-render-cache-metadata.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

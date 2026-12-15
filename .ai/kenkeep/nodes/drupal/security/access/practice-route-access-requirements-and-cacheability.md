@@ -19,22 +19,18 @@ kk_derived_from:
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Routing%21Access%21AccessInterface.php/interface/AccessInterface/11.x
 kk_relates_to:
   - practice-custom-breadcrumb-builders
-  - practice-include-cache-metadata-in-entity-access-handlers
   - practice-return-cacheable-access-results
 kk_depends_on: []
 kk_confidence: high
 ---
-Routes can declare access through YAML requirements such as `_permission`, `_role`, `_entity_access`, or `_custom_access`. Multiple permissions inside `_permission` use `+` for OR semantics and `,` for AND semantics.
+Routes declare access with requirements such as `_permission`, `_role`, `_entity_access`, or `_custom_access`; in `_permission`, `+` is OR and `,` is AND, and separate requirements are combined.
 
-Custom access checkers receive upcasted route parameters and should return `AccessResult` objects with the cache contexts and tags that make the decision safe. Missing cache metadata can produce stale access decisions.
-
-When registering an access checker service with a custom requirement key, keep the explicit `access_check` tag and `applies_to` value; these tags are not autoconfigured.
+Custom access checkers receive upcast parameters and return `AccessResult` objects with the cache contexts and tags the decision depends on; missing metadata caches stale decisions. A checker service for a custom requirement key keeps its explicit `access_check` tag and `applies_to` value, which are not autoconfigured.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-custom-breadcrumb-builders](../../data-cache/cache-render/practice-custom-breadcrumb-builders.md)
-- Related: [practice-include-cache-metadata-in-entity-access-handlers](practice-include-cache-metadata-in-entity-access-handlers.md)
+- Related: [practice-custom-breadcrumb-builders](../../data-cache/cache-render/rendering/practice-custom-breadcrumb-builders.md)
 - Related: [practice-return-cacheable-access-results](practice-return-cacheable-access-results.md)
 <!-- kk:related:end -->
 

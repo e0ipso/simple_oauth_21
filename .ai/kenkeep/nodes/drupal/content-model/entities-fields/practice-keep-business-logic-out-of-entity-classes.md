@@ -22,9 +22,9 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-For projects using the Typed Entity architecture, keep domain behavior out of entity classes. Treat Drupal entities primarily as fieldable data objects and put rules, state transitions, permissions, and save-side effects in Typed Entity wrapper classes.
+In projects that use Typed Entity, entities are fieldable data objects. Put rules, state transitions, permissions, and save side effects in wrapper classes.
 
-Use the repository manager or typed repositories to wrap loaded entities, then call domain methods such as approve(), reject(), canBeEditedBy(), or transition() on the wrapper. This keeps data structure separate from business rules and makes the behavior easier to unit test.
+Wrap loaded entities through the repository manager or typed repositories, then call domain methods such as approve(), reject(), canBeEditedBy(), or transition() on the wrapper. This separates data from rules and makes the rules unit-testable.
 
 <!-- kk:related:start -->
 # Related

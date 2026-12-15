@@ -24,18 +24,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-Plugins that need Drupal services should implement `ContainerFactoryPluginInterface` and provide a static `create()` method. The plugin manager passes configuration, plugin ID, and plugin definition, while the container supplies services.
+Plugins that need services implement `ContainerFactoryPluginInterface` with a static `create()`: the manager passes configuration, plugin ID, and definition, and the container supplies services. Use promoted `private readonly` properties, and no static calls such as `\Drupal::entityTypeManager()`.
 
-Use constructor property promotion for injected services and prefer `private readonly` dependencies.
-
-Avoid static calls such as `\Drupal::entityTypeManager()` inside plugins. Plugins that depend on config entities can also implement `calculateDependencies()` so uninstall and configuration synchronization handle those dependencies correctly.
+Plugins that depend on config entities can implement `calculateDependencies()` so uninstall and config sync handle the dependency.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-derivative-plugins-generate-dynamic-plugin-instances](../plugins/map-derivative-plugins-generate-dynamic-plugin-instances.md)
 - Related: [map-drupal-mail-flow](map-drupal-mail-flow.md)
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

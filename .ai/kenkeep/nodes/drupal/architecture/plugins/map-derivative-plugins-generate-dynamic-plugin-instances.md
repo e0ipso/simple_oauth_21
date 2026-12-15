@@ -18,22 +18,20 @@ kk_derived_from:
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Component%21Plugin%21Derivative%21DeriverInterface.php/interface/DeriverInterface/11.x
 kk_relates_to:
   - practice-alter-and-debug-plugin-definitions-through-managers
-  - practice-build-configurable-and-context-aware-plugins-with-cache-contexts
+  - practice-set-cache-metadata-on-block-plugin-builds
   - practice-define-action-plugins-with-access-and-type-scope
 kk_depends_on: []
 kk_confidence: high
 ---
-Derivative plugins generate multiple plugin instances from a single plugin class based on dynamic data such as config entities or database content.
+Derivative plugins generate many plugin instances from one class, based on dynamic data such as config entities or database content.
 
-The base plugin declares a `deriver` class in its attribute. At runtime, the plugin can inspect `$this->getDerivativeId()`, `$this->getPluginId()`, and `$this->getBaseId()` to distinguish the selected derivative.
-
-The deriver class returns definitions from `getDerivativeDefinitions()`. A DI-aware deriver implements `ContainerDeriverInterface`, and derivative definitions can set labels and config dependencies per generated plugin.
+The base plugin names a `deriver` class in its attribute. The deriver returns definitions from `getDerivativeDefinitions()`, with labels and config dependencies per plugin; implement `ContainerDeriverInterface` for injection. At runtime, `$this->getDerivativeId()`, `$this->getPluginId()`, and `$this->getBaseId()` identify the derivative.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
-- Related: [practice-build-configurable-and-context-aware-plugins-with-cache-contexts](../../data-cache/cache-render/practice-build-configurable-and-context-aware-plugins-with-cache-contexts.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-set-cache-metadata-on-block-plugin-builds](../../data-cache/cache-render/cache-metadata/practice-set-cache-metadata-on-block-plugin-builds.md)
 - Related: [practice-define-action-plugins-with-access-and-type-scope](../../security/access/practice-define-action-plugins-with-access-and-type-scope.md)
 <!-- kk:related:end -->
 

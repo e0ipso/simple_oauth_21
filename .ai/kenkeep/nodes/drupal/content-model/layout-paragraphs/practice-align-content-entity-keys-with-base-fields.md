@@ -18,20 +18,20 @@ kk_derived_from:
 kk_relates_to:
   - map-drupal-entity-form-bases
   - map-layout-builder-page-assembly
-  - map-paragraphs-structured-content-composition
+  - map-paragraphs-advanced-layout-library-performance
 kk_depends_on: []
 kk_confidence: medium
 ---
-For content entities, `entity_keys` must match the entity's defined base field names. When enabling revisions or translations, add the corresponding revision and langcode keys and configure the revision/data tables in the `ContentEntityType` definition.
+A content entity's `entity_keys` must match its base field names. When enabling revisions or translations, add the revision and langcode keys and the revision/data tables to the `ContentEntityType` definition.
 
-Use `EntityChangedTrait` and `EntityOwnerTrait` where changed timestamps or ownership are part of the entity model. Set `field_ui_base_route` in the definition when Field UI support is needed.
+Use `EntityChangedTrait` and `EntityOwnerTrait` for changed timestamps and ownership. Set `field_ui_base_route` for Field UI support.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-drupal-entity-form-bases](../../presentation/forms/map-drupal-entity-form-bases.md)
 - Related: [map-layout-builder-page-assembly](map-layout-builder-page-assembly.md)
-- Related: [map-paragraphs-structured-content-composition](map-paragraphs-structured-content-composition.md)
+- Related: [map-paragraphs-advanced-layout-library-performance](map-paragraphs-advanced-layout-library-performance.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

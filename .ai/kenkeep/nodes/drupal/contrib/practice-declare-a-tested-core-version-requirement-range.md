@@ -23,13 +23,11 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-A contrib module states which Drupal core versions it supports with the required `core_version_requirement` key in `mymodule.info.yml`. The key takes a Composer-style constraint, so one release can support more than one major, for example `core_version_requirement: ^10 || ^11`. Sites that use one codebase do not need a range; contrib modules usually do.
+Declare supported core versions in the required `core_version_requirement` key of `mymodule.info.yml`. It takes a Composer constraint, so a release can span majors: `core_version_requirement: ^10 || ^11`. Contrib modules usually need a range; single-codebase sites do not. If `composer.json` requires `drupal/core`, use the same range, or Composer can download a module Drupal cannot install.
 
-If the module's `composer.json` requires `drupal/core`, use the same version range as `core_version_requirement`. A mismatch lets Composer download a module that Drupal cannot install.
+Declare only versions CI tests. The drupal.org GitLab CI templates test current stable core by default; `OPT_IN_TEST_PREVIOUS_MAJOR: '1'` adds the latest previous-major release (`CORE_PREVIOUS_STABLE`), `OPT_IN_TEST_PREVIOUS_MINOR: '1'` the previous minor, `OPT_IN_TEST_NEXT_MINOR: '1'` the next minor, and `OPT_IN_TEST_NEXT_MAJOR: '1'` the next major's development branch when it exists. None tests the lowest minor of a major, so test a minimum such as `^10.3` separately.
 
-Declare only versions that CI tests. The drupal.org GitLab CI templates test the current stable core by default. Set `OPT_IN_TEST_PREVIOUS_MAJOR: '1'` to test the latest release of the previous major (`CORE_PREVIOUS_STABLE`), `OPT_IN_TEST_PREVIOUS_MINOR: '1'` for the previous minor, and `OPT_IN_TEST_NEXT_MINOR: '1'` for the next minor. `OPT_IN_TEST_NEXT_MAJOR: '1'` tests the development branch of the next major and runs only when that branch exists. These variants do not test the lowest minor of each major. If the range starts at an older minor, such as `^10.3`, test that minimum separately.
-
-Before you add the next major to the range, remove the deprecated API uses that it drops. Upgrade Status reports them, and its `upgrade-status:analyze` command returns exit code 3 when it finds problems for the next major, so a CI job can fail on them.
+Before adding the next major, remove the deprecated APIs it drops. Upgrade Status's `upgrade-status:analyze` exits with code 3 on next-major problems, so CI can fail on them.
 
 <!-- kk:related:start -->
 # Related

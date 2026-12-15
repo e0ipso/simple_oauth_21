@@ -22,9 +22,7 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Config entities should explicitly list exported properties in `config_export`. The `config_prefix` controls the generated filename pattern, such as `mymodule.type.{id}.yml`.
-
-Config entities are often used as bundle entities for content entities, so keep their exported properties and schema aligned with the intended bundle configuration.
+List a config entity's exported properties in `config_export`; `config_prefix` sets the file name pattern, such as `mymodule.type.{id}.yml`. Config entities often serve as bundles for content entities, so keep exported properties and schema in line with the bundle's needs.
 
 <!-- kk:related:start -->
 # Related

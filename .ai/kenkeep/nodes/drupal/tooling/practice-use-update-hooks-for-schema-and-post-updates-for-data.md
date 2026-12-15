@@ -1,9 +1,9 @@
 ---
 type: practice
-title: Use update hooks for schema and post updates for data
+title: Use install hooks at install time and update hooks after release
 description: >-
-  Schema changes belong in numbered hook_update_N functions; data changes belong
-  in named post updates.
+  Install hooks do install-time setup; after a release, schema changes go in
+  hook_update_N and data changes in named post updates.
 tags:
   - drupal
   - updates
@@ -16,16 +16,23 @@ kk_derived_from:
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_update_N/11.x
   - >-
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_post_update_NAME/11.x
+  - >-
+    https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_install/11.x
+  - >-
+    https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21database.api.php/function/hook_schema/11.x
+  - >-
+    https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_requirements/11.x
 kk_relates_to:
   - map-advanced-drupal-service-patterns
   - map-ajax-command-reference-surface
   - map-derivative-plugins-generate-dynamic-plugin-instances
+  - map-layout-builder-page-assembly
 kk_depends_on: []
 kk_confidence: medium
 ---
-Use numbered `hook_update_N()` implementations for schema updates and necessary update-time configuration changes, and increment update numbers in sequence. Use named `hook_post_update_NAME()` implementations for data migrations that run once.
+Use `hook_install()` and `hook_uninstall()` for install-time setup and cleanup, and `hook_schema()` only for non-entity tables. Default config goes in `config/install/*.yml`; dependencies go in `.info.yml`. Requirements checks use `hook_requirements()` before Drupal 11.2 and its replacements from 11.2 (see the OOP hooks node).
 
-For long-running post updates, use the `$sandbox` array to track progress and set `$sandbox['#finished']`. Run updates with `drush updatedb` and inspect pending updates with `drush updatedb:status` (or `ddev drush ...` in DDEV).
+After a release, never edit install hooks to change existing sites. Schema changes and needed config changes go in sequentially numbered `hook_update_N()`; one-time data migrations go in named `hook_post_update_NAME()`. Long post updates track progress in `$sandbox` and set `$sandbox['#finished']`. Run `drush updatedb`, and check pending updates with `drush updatedb:status` (or `ddev drush ...`).
 
 <!-- kk:related:start -->
 # Related
@@ -33,6 +40,7 @@ For long-running post updates, use the `$sandbox` array to track progress and se
 - Related: [map-advanced-drupal-service-patterns](../architecture/services/map-advanced-drupal-service-patterns.md)
 - Related: [map-ajax-command-reference-surface](../presentation/frontend-theme/map-ajax-command-reference-surface.md)
 - Related: [map-derivative-plugins-generate-dynamic-plugin-instances](../architecture/plugins/map-derivative-plugins-generate-dynamic-plugin-instances.md)
+- Related: [map-layout-builder-page-assembly](../content-model/layout-paragraphs/map-layout-builder-page-assembly.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->
@@ -41,4 +49,7 @@ For long-running post updates, use the `$sandbox` array to track progress and se
 [1] [https://www.drupal.org/docs/drupal-apis/update-api](https://www.drupal.org/docs/drupal-apis/update-api)
 [2] [https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_update_N/11.x](https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_update_N/11.x)
 [3] [https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_post_update_NAME/11.x](https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_post_update_NAME/11.x)
+[4] [https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_install/11.x](https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_install/11.x)
+[5] [https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21database.api.php/function/hook_schema/11.x](https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21database.api.php/function/hook_schema/11.x)
+[6] [https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_requirements/11.x](https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_requirements/11.x)
 <!-- kk:citations:end -->

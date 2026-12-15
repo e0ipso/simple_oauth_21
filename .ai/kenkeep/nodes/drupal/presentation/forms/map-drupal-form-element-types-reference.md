@@ -19,22 +19,20 @@ kk_derived_from:
 kk_relates_to:
   - map-drupal-form-building-patterns
   - practice-clean-up-tempstore-data-after-workflows
-  - practice-define-schema-for-drupal-configuration
+  - practice-ship-environment-neutral-default-config-with-schema
 kk_depends_on: []
 kk_confidence: medium
 ---
-The form element types documentation is the local reference for Drupal Form API #type values and their backing RenderElement classes under core/lib/Drupal/Core/Render/Element/.
+Form API `#type` values are backed by RenderElement classes in `core/lib/Drupal/Core/Render/Element/`: text, selection, number, date, container, and table elements, plus autocomplete, option groups, machine names, tableselect, and `#states` selectors.
 
-It covers text inputs, selection elements, number and date elements, container elements, table elements, code examples for autocomplete, option groups, machine names, tableselect, and #states conditional visibility selectors.
-
-Important gotchas include using string '0' instead of integer 0 as a checkboxes option key, knowing that required selects with no default auto-add an empty option, using details outside forms but fieldset only inside forms, and remembering machine_name existence callbacks run only when the value differs from #default_value.
+Gotchas: use the string '0', not integer 0, as a checkboxes option key. A required select with no default adds an empty option. `details` works outside forms; `fieldset` only inside them. A machine_name exists callback runs only when the value differs from `#default_value`.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-drupal-form-building-patterns](map-drupal-form-building-patterns.md)
 - Related: [practice-clean-up-tempstore-data-after-workflows](../../data-cache/storage-config/practice-clean-up-tempstore-data-after-workflows.md)
-- Related: [practice-define-schema-for-drupal-configuration](../../data-cache/storage-config/practice-define-schema-for-drupal-configuration.md)
+- Related: [practice-ship-environment-neutral-default-config-with-schema](../../contrib/practice-ship-environment-neutral-default-config-with-schema.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

@@ -21,11 +21,7 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-When working with Search API indexes, clear or reindex affected indexes after indexed field or processor configuration changes and pay attention to processor order.
-
-Use Views for search pages because it integrates with Search API.
-
-Search API plugin discovery uses annotations such as `@SearchApiProcessor` and `@SearchApiDatasource`, not PHP 8 attributes.
+After changing indexed fields or processors, clear or reindex the affected indexes, and mind processor order. Build search pages with Views. Search API discovery uses annotations such as `@SearchApiProcessor` and `@SearchApiDatasource`, not PHP 8 attributes.
 
 <!-- kk:related:start -->
 # Related

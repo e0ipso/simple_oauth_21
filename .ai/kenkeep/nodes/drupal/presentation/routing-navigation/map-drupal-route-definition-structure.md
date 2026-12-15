@@ -22,16 +22,14 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-A Drupal route definition provides a path, defaults, requirements, and options. Defaults can point to a controller, form, entity form, title, title callback, or entity list builder.
+A route has a path, defaults, requirements, and options. Defaults name a controller, form, entity form, title, title callback, or entity list builder.
 
-Entity route parameters can be upcast by declaring parameter options such as `type: entity:node`, allowing controllers to receive typed entity objects directly and returning 404 when the entity is not found. Optional parameters are represented by giving the parameter a default value.
-
-Dynamic routes are supplied by classes listed under `route_callbacks`. Admin routes use `_admin_route: TRUE` in options, parameter regex constraints belong in requirements, and route names must be unique across modules.
+Parameter options such as `type: entity:node` upcast entities, so controllers get typed objects and a missing entity returns 404. A parameter with a default value is optional. Regex constraints go in requirements, admin routes set `_admin_route: TRUE` in options, and classes under `route_callbacks` supply dynamic routes. Route names are unique across modules.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-custom-breadcrumb-builders](../../data-cache/cache-render/practice-custom-breadcrumb-builders.md)
+- Related: [practice-custom-breadcrumb-builders](../../data-cache/cache-render/rendering/practice-custom-breadcrumb-builders.md)
 - Related: [practice-drupal-redirect-programmatic-redirects-and-events](practice-drupal-redirect-programmatic-redirects-and-events.md)
 - Related: [practice-generate-drupal-urls-with-url-and-link-objects](practice-generate-drupal-urls-with-url-and-link-objects.md)
 <!-- kk:related:end -->

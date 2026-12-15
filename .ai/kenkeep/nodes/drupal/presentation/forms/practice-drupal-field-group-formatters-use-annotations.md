@@ -23,7 +23,11 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-If the project already uses the drupal/field_group module to group fields on forms or view displays, extend it as follows. Do not add a dependency on `field_group` only because this node recommends it. In a contrib module, add it only when the module's own feature cannot work without it. Custom formatters live under src/Plugin/field_group/FieldGroupFormatter/ and are discovered with @FieldGroupFormatter annotations, not PHP 8 attributes. Set supported_contexts to form, view, or both. Formatter preRender() can alter the render element, for example converting a group to details and applying settings such as open. Programmatic groups are saved with field_group_group_save() and include entity_type, bundle, mode, context, parent_name, weight, format_type, children, and format_settings. Groups are stored as third-party settings on entity form or view display config, and nested groups are supported.
+If the project already uses `drupal/field_group`, extend it as follows. This alone does not justify a dependency on `field_group` (see the contrib dependencies node).
+
+Custom formatters live in `src/Plugin/field_group/FieldGroupFormatter/` with `@FieldGroupFormatter` annotations, not PHP 8 attributes. Set `supported_contexts` to form, view, or both. `preRender()` can alter the element, for example turning a group into details with settings such as open.
+
+Groups are third-party settings on form or view display config and can nest. Save one programmatically with `field_group_group_save()`, giving `entity_type`, `bundle`, `mode`, `context`, `parent_name`, `weight`, `format_type`, `children`, and `format_settings`.
 
 <!-- kk:related:start -->
 # Related
