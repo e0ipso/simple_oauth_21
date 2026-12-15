@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Drupal\simple_oauth_native_apps\EventSubscriber;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
-use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\consumers\Entity\Consumer;
+use Drupal\simple_oauth\Entities\ClientEntityInterface;
 use Drupal\simple_oauth_native_apps\Service\NativeClientDetector;
 use Drupal\simple_oauth_native_apps\Service\RedirectUriValidator;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\simple_oauth_native_apps\Service\UserAgentAnalyzer;
+use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
@@ -57,8 +57,8 @@ final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
    *   The configuration factory.
    * @param \Drupal\Core\Extension\ModuleHandlerInterface $module_handler
    *   The module handler service.
-   * @param \Drupal\Core\Entity\EntityTypeManagerInterface|null $entityTypeManager
-   *   Consumer storage access, optional for existing callers.
+   * @param \League\OAuth2\Server\Repositories\ClientRepositoryInterface|null $clientRepository
+   *   The OAuth client repository, optional for existing callers.
    * @param \Drupal\simple_oauth_native_apps\Service\NativeClientDetector|null $nativeClientDetector
    *   The policy resolver, optional for existing callers.
    * @param \Drupal\simple_oauth_native_apps\Service\RedirectUriValidator|null $redirectUriValidator
@@ -68,7 +68,7 @@ final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
     UserAgentAnalyzer $user_agent_analyzer,
     ConfigFactoryInterface $config_factory,
     ModuleHandlerInterface $module_handler,
-    private readonly ?EntityTypeManagerInterface $entityTypeManager = NULL,
+    private readonly ?ClientRepositoryInterface $clientRepository = NULL,
     private readonly ?NativeClientDetector $nativeClientDetector = NULL,
     private readonly ?RedirectUriValidator $redirectUriValidator = NULL,
   ) {
@@ -107,10 +107,10 @@ final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
     }
     $client = NULL;
     $client_id = $request->query->all()['client_id'] ?? NULL;
-    if (is_string($client_id) && $this->entityTypeManager !== NULL) {
-      $clients = $this->entityTypeManager->getStorage('consumer')->loadByProperties(['client_id' => $client_id]);
-      $loaded = $clients !== [] ? reset($clients) : NULL;
-      $client = $loaded instanceof Consumer ? $loaded : NULL;
+    if (is_string($client_id) && $this->clientRepository !== NULL) {
+      // The repository can serve consumers that are not saved.
+      $client_entity = $this->clientRepository->getClientEntity($client_id);
+      $client = $client_entity instanceof ClientEntityInterface ? $client_entity->getDrupalEntity() : NULL;
     }
     if ($client !== NULL && $this->redirectUriValidator !== NULL) {
       $redirects = $request->query->all()['redirect_uri'] ?? NULL;

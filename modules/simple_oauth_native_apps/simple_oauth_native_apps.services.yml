@@ -96,7 +96,7 @@ services:
       - '@simple_oauth_native_apps.user_agent_analyzer'
       - '@config.factory'
       - '@module_handler'
-      - '@entity_type.manager'
+      - '@simple_oauth.repositories.client'
       - '@simple_oauth_native_apps.native_client_detector'
       - '@simple_oauth_native_apps.redirect_uri_validator'
     tags:
@@ -108,7 +108,7 @@ services:
       - '@simple_oauth_native_apps.pkce_enhancement'
       - '@simple_oauth_native_apps.native_client_detector'
       - '@logger.factory'
-      - '@entity_type.manager'
+      - '@simple_oauth.repositories.client'
     tags:
       - { name: event_subscriber }
 
