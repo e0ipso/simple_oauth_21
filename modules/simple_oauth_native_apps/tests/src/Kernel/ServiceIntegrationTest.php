@@ -1817,7 +1817,7 @@ final class ServiceIntegrationTest extends KernelTestBase {
       'client_id' => 'in-code-native',
       'confidential' => FALSE,
       'pkce' => TRUE,
-      'redirect' => ['com.example.incode:/callback'],
+      'redirect' => ['com.example.plugin:/callback'],
       'native_app_override' => 'native',
     ]);
     $repository = new class($consumer) implements ClientRepositoryInterface {
@@ -1862,7 +1862,7 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $authorize = function (string $client_id, string $method, callable $subscriber) use ($challenges): RequestEvent {
       $request = Request::create('/oauth/authorize', 'GET', [
         'client_id' => $client_id,
-        'redirect_uri' => 'com.example.incode:/callback',
+        'redirect_uri' => 'com.example.plugin:/callback',
         'code_challenge' => $challenges[$method],
         'code_challenge_method' => $method,
       ]);
