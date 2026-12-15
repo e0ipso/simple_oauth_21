@@ -23,17 +23,17 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-For a contrib module hosted on drupal.org, use the Drupal Association GitLab CI templates instead of writing pipeline jobs by hand. Add one `.gitlab-ci.yml` file to the project root: select `template.gitlab-ci.yml` from the template list when you add the file in the GitLab UI, or copy it from `gitlab-ci/template.gitlab-ci.yml` in the `gitlab_templates` project. That file includes `include.drupalci.main.yml`, `include.drupalci.variables.yml` and `include.drupalci.workflows.yml`, which define the jobs.
+A contrib module on drupal.org uses the Drupal Association GitLab CI templates, not hand-written jobs. Add a root `.gitlab-ci.yml` by picking `template.gitlab-ci.yml` in the GitLab UI, or copy `gitlab-ci/template.gitlab-ci.yml` from the `gitlab_templates` project. It includes `include.drupalci.main.yml`, `include.drupalci.variables.yml`, and `include.drupalci.workflows.yml`.
 
-The validation jobs are composer-lint, cspell, eslint, phpcs, phpstan, secret detection and stylelint. The testing jobs include phpunit, nightwatch, test-only changes and upgrade status. Each job has its own run condition. phpcs and cspell run unless `SKIP_PHPCS` or `SKIP_CSPELL` is `'1'`. phpstan and phpunit run for the current core version (`OPT_IN_TEST_CURRENT`) unless `SKIP_PHPSTAN` or `SKIP_PHPUNIT` is `'1'`. Upgrade status and secret detection run only when `RUN_JOB_UPGRADE_STATUS` or `RUN_JOB_SECRET_DETECTION` is `'1'`. Skip a job only when the module has a documented reason. Turn on other core versions with the `OPT_IN_TEST_*` variables.
+Validation jobs: composer-lint, cspell, eslint, phpcs, phpstan, secret detection, stylelint. Testing jobs include phpunit, nightwatch, test-only changes, and upgrade status. phpcs and cspell run unless `SKIP_PHPCS` or `SKIP_CSPELL` is `'1'`; phpstan and phpunit run on current core (`OPT_IN_TEST_CURRENT`) unless `SKIP_PHPSTAN` or `SKIP_PHPUNIT` is `'1'`; upgrade status and secret detection run only when `RUN_JOB_UPGRADE_STATUS` or `RUN_JOB_SECRET_DETECTION` is `'1'`. `OPT_IN_TEST_*` adds core versions.
 
-Fix the code so the jobs pass. Do not change the included template files, and do not skip a failing job to make the pipeline green.
+Skip a job only for a documented reason. Fix the code until jobs pass; never edit the included templates or skip a failing job for a green pipeline.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [practice-declare-a-tested-core-version-requirement-range](practice-declare-a-tested-core-version-requirement-range.md)
-- Related: [practice-quality-drupal-coding-standards](../quality/practice-quality-drupal-coding-standards.md)
+- Related: [practice-quality-drupal-coding-standards](../quality/code-review-debugging/practice-quality-drupal-coding-standards.md)
 - Related: [practice-develop-contrib-modules-with-ddev-drupal-contrib](practice-develop-contrib-modules-with-ddev-drupal-contrib.md)
 <!-- kk:related:end -->
 

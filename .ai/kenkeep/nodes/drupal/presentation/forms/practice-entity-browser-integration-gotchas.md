@@ -26,9 +26,7 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-When building Entity Browser integrations, include the `Entity browser bulk select form` field on Views-based widgets; its Views field plugin ID is `entity_browser_select`. Attach `core/drupal.dialog.ajax` when using modal display.
-
-Choose append versus replace selection mode deliberately, validate entity access in submit handlers, and remember that Entity Browser widgets use annotation discovery with `@EntityBrowserWidget` rather than PHP 8 attributes.
+Views-based Entity Browser widgets need the `Entity browser bulk select form` field (plugin ID `entity_browser_select`). Modal display needs `core/drupal.dialog.ajax`. Choose append or replace selection deliberately, and check entity access in submit handlers. Widgets use `@EntityBrowserWidget` annotation discovery, not PHP 8 attributes.
 
 <!-- kk:related:start -->
 # Related

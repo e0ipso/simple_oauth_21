@@ -24,18 +24,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-Define new action plugins in the `Plugin\Action` namespace with the current `#[Action(...)]` attribute. Set `type` when the action should apply only to specific entity types; omit it when the action should apply broadly.
+Action plugins live in `Plugin\Action` with the `#[Action(...)]` attribute. Set `type` to limit the action to an entity type; omit it for broad actions.
 
-Simple actions can extend `ActionBase` and implement `execute()`. Configurable actions should extend `ConfigurableActionBase` and implement `defaultConfiguration()`, `buildConfigurationForm()`, and `submitConfigurationForm()`.
-
-Implement `access()` carefully: return an `AccessResultInterface` when `$return_as_object` is TRUE and a boolean otherwise, matching the action plugin interface.
+Simple actions extend `ActionBase` and implement `execute()`. Configurable ones extend `ConfigurableActionBase` with `defaultConfiguration()`, `buildConfigurationForm()`, and `submitConfigurationForm()`. `access()` returns an `AccessResultInterface` when `$return_as_object` is TRUE, otherwise a boolean.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-derivative-plugins-generate-dynamic-plugin-instances](../../architecture/plugins/map-derivative-plugins-generate-dynamic-plugin-instances.md)
 - Related: [map-drupal-mail-flow](../../architecture/services/map-drupal-mail-flow.md)
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

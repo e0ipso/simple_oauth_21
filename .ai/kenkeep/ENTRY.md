@@ -1,7 +1,7 @@
 ---
 schema_version: 3
-nodes_hash: 'sha256:36c865ef6cd3894962dd9467e0b045563c0d9a7f5463adab37ff40214d9669f8'
-node_count: 150
+nodes_hash: 'sha256:0ccbce6017b104ea48b399e2497925c76fca1fa40ef3210ae65caea23ebe72ea'
+node_count: 128
 ---
 # kenkeep
 
@@ -9,3 +9,6 @@ node_count: 150
 
 ## Branches
 - Load [`drupal/`](nodes/drupal/index.md) for more information on General knowledge and best practices for Drupal projects.
+
+## Components (what exists)
+- Open [**Repository-served (unsaved) consumers**](nodes/map-repository-served-unsaved-consumers.md) to learn about: simple_oauth.repositories.client can be decorated to serve consumers that are never saved; storage lookups by client_id miss them. #consumers #client-repository #simple-oauth #integration

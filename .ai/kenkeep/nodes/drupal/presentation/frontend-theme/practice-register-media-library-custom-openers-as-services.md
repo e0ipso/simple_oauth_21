@@ -20,20 +20,18 @@ kk_derived_from:
 kk_relates_to:
   - map-advanced-drupal-service-patterns
   - map-drupal-service-definitions-and-common-services
-  - map-media-library-state-vocabulary
+  - map-media-library-three-component-architecture
 kk_depends_on: []
 kk_confidence: medium
 ---
-For a custom Media Library opener, implement `MediaLibraryOpenerInterface`, including `checkAccess()` and `getSelectionResponse()`.
-
-Register the opener in the module service file with the `media_library.opener` tag, then pass that opener service ID to `MediaLibraryState::create()` when launching the dialog.
+A custom Media Library opener implements `MediaLibraryOpenerInterface` (`checkAccess()`, `getSelectionResponse()`) and is registered as a service tagged `media_library.opener`. Pass its service ID to `MediaLibraryState::create()` when opening the dialog.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-advanced-drupal-service-patterns](../../architecture/services/map-advanced-drupal-service-patterns.md)
 - Related: [map-drupal-service-definitions-and-common-services](../../architecture/services/map-drupal-service-definitions-and-common-services.md)
-- Related: [map-media-library-state-vocabulary](../../content-model/media-seo-search/map-media-library-state-vocabulary.md)
+- Related: [map-media-library-three-component-architecture](../../content-model/media-seo-search/map-media-library-three-component-architecture.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

@@ -24,16 +24,16 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Single Directory Components live under a component directory containing files such as `<name>.component.yml`, `<name>.twig`, optional CSS, and optional JavaScript. The YAML metadata defines the component name, props schema, required props, and slots.
+A Single Directory Component is a directory with `<name>.component.yml` (name, props schema, required props, slots), `<name>.twig`, and optional CSS and JavaScript.
 
-Components can be used from Twig with `include('mymodule:card', {...})` or `embed 'mymodule:card'` for slot overrides. They can also be rendered from PHP with a render array using `#type: component`, `#component`, and `#props`.
+Use it in Twig with `include('mymodule:card', {...})`, or `embed 'mymodule:card'` to override slots, and in PHP with a render array of `#type: component`, `#component`, and `#props`.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-account-for-layout-builder-overrides](../../data-cache/cache-render/practice-account-for-layout-builder-overrides.md)
+- Related: [practice-account-for-layout-builder-overrides](../../data-cache/cache-render/rendering/practice-account-for-layout-builder-overrides.md)
 - Related: [practice-align-content-entity-keys-with-base-fields](../../content-model/layout-paragraphs/practice-align-content-entity-keys-with-base-fields.md)
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

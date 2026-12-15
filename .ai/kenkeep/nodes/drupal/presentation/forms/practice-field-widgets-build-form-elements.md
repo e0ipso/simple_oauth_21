@@ -22,17 +22,15 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Drupal field widgets are FieldWidget plugins, typically extending WidgetBase and implementing formElement(FieldItemListInterface $items, $delta, array $element, array &$form, FormStateInterface $form_state): array.
+Field widgets are FieldWidget plugins, usually extending `WidgetBase`, with `formElement(FieldItemListInterface $items, $delta, array $element, array &$form, FormStateInterface $form_state): array`: add controls as children of the given `$element` and return it.
 
-The widget receives $element with base field properties; add the widget's field controls as child elements and return the modified element. Use defaultSettings(), settingsForm(), and settingsSummary() for widget configuration.
-
-Use #element_validate for field-level validation. massageFormValues() transforms submitted widget values before entity validation runs.
+Configure them with `defaultSettings()`, `settingsForm()`, and `settingsSummary()`. Validate fields with `#element_validate`. `massageFormValues()` transforms submitted values before entity validation.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [practice-computed-fields-are-computed-on-access](../../content-model/entities-fields/practice-computed-fields-are-computed-on-access.md)
-- Related: [practice-field-formatters-return-render-arrays](../../data-cache/cache-render/practice-field-formatters-return-render-arrays.md)
+- Related: [practice-field-formatters-return-render-arrays](../../data-cache/cache-render/rendering/practice-field-formatters-return-render-arrays.md)
 - Related: [practice-field-types-define-storage-and-typed-data](../../data-cache/storage-config/practice-field-types-define-storage-and-typed-data.md)
 <!-- kk:related:end -->
 

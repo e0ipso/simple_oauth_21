@@ -19,7 +19,7 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-A contrib module repository contains only the module, not a Drupal site. To run it locally, use the `ddev/ddev-drupal-contrib` add-on in the module checkout:
+A contrib repository holds only the module. Run it locally with the `ddev/ddev-drupal-contrib` add-on in the checkout:
 
 ```bash
 ddev config --project-type=drupal11 --docroot=web
@@ -29,15 +29,15 @@ ddev poser
 ddev symlink-project
 ```
 
-`ddev poser` writes a temporary `composer.contrib.json` that adds `drupal/core-recommended` as a development dependency and runs `composer update`; it does not change the module's own `composer.json`. `ddev symlink-project` links the module files into the site, by default under `web/modules/custom`.
+`ddev poser` writes a temporary `composer.contrib.json` adding `drupal/core-recommended` as a dev dependency and runs `composer update`, leaving the module's `composer.json` unchanged. `ddev symlink-project` links the module into the site, by default under `web/modules/custom`.
 
-Run checks with the add-on commands: `ddev phpunit`, `ddev phpcs`, `ddev phpcbf`, `ddev phpstan`, `ddev eslint` and `ddev stylelint`. `ddev nightwatch` also needs the DDEV Selenium Standalone Chrome add-on. These commands cover many of the drupal.org CI jobs, but a passing local run does not guarantee a passing pipeline. To test against another core version, run `ddev core-version ^10` (or set `DRUPAL_CORE` in `.ddev/.env.web`, then run `ddev restart` and `ddev poser`). Do not commit the generated site files, such as `web/` and `vendor/`, to the module repository.
+Checks: `ddev phpunit`, `ddev phpcs`, `ddev phpcbf`, `ddev phpstan`, `ddev eslint`, `ddev stylelint`, and `ddev nightwatch` (needs the DDEV Selenium Standalone Chrome add-on). A local pass does not guarantee a green pipeline. For another core, run `ddev core-version ^10` (or set `DRUPAL_CORE` in `.ddev/.env.web`, then `ddev restart` and `ddev poser`). Never commit the generated `web/` and `vendor/`.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [practice-use-the-drupalorg-gitlab-ci-templates](practice-use-the-drupalorg-gitlab-ci-templates.md)
-- Related: [practice-scope-tests-to-the-module](../quality/practice-scope-tests-to-the-module.md)
+- Related: [practice-scope-tests-to-the-module](../quality/testing/practice-scope-tests-to-the-module.md)
 - Related: [practice-declare-dependencies-in-composer-and-info-yml](practice-declare-dependencies-in-composer-and-info-yml.md)
 <!-- kk:related:end -->
 

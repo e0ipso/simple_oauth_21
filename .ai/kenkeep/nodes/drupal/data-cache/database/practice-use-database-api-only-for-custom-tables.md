@@ -2,8 +2,8 @@
 type: practice
 title: Use Database API only for custom tables
 description: >-
-  Use Entity API for content and reserve direct Database API queries for custom
-  or audit tables.
+  Use the Entity API for entity data and reserve the Database API for custom
+  tables, complex joins, migrations, or rare SQL-specific needs.
 tags:
   - database
   - entities
@@ -16,20 +16,18 @@ kk_derived_from:
   - >-
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21Connection.php/class/Connection/11.x
 kk_relates_to:
-  - practice-use-database-api-sparingly-for-custom-tables
   - map-drupal-entity-form-bases
   - map-typed-entity-wrapper-structure
 kk_depends_on: []
 kk_confidence: medium
 ---
-Prefer the Entity API for content storage and access. Use the Database API for custom tables and audit tables, where direct table operations are expected.
+Use the Entity API and Entity Query for entity data. Use the Database API only for custom non-entity tables (legacy, audit, custom schemas), schema changes, data migrations, joins Entity Query cannot express, and rare queries that need specific SQL for performance.
 
-Inject the `database` service instead of calling `\Drupal::database()`. Use `$connection->escapeLike($pattern)` for LIKE conditions, `merge()` for upserts, and `startTransaction()` for transaction scopes.
+Inject the `database` service rather than calling `\Drupal::database()`. Use `$connection->escapeLike($pattern)` in LIKE conditions, `merge()` for upserts, and `startTransaction()` for transactions.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-use-database-api-sparingly-for-custom-tables](practice-use-database-api-sparingly-for-custom-tables.md)
 - Related: [map-drupal-entity-form-bases](../../presentation/forms/map-drupal-entity-form-bases.md)
 - Related: [map-typed-entity-wrapper-structure](../../content-model/entities-fields/map-typed-entity-wrapper-structure.md)
 <!-- kk:related:end -->

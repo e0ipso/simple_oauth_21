@@ -23,11 +23,9 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-When the project uses Paragraphs, use behavior plugins to extend paragraph functionality without subclassing. Do not add a dependency on `paragraphs` only because this node recommends it. In a contrib module, add it only when the module's own feature cannot work without it. A behavior plugin can add configuration fields through `buildBehaviorForm()` and apply behavior during render alteration or preprocessing.
+If the project uses Paragraphs, extend paragraph functionality with behavior plugins, not subclasses. This alone does not justify a dependency on `paragraphs` (see the contrib dependencies node).
 
-Site builders enable behaviors per paragraph type at `/admin/structure/paragraphs_type/{type}`; a contrib module that provides a behavior plugin does not enable it for the site. Behavior settings are stored on each paragraph entity in the serialized `behavior_settings` base field.
-
-Read settings with `$paragraph->getBehaviorSetting($plugin_id, $key)` and write plugin settings with `$paragraph->setBehaviorSettings($plugin_id, $settings)` before saving the paragraph.
+A behavior plugin adds settings fields in `buildBehaviorForm()` and applies them during render alteration or preprocessing. Site builders enable behaviors per paragraph type at `/admin/structure/paragraphs_type/{type}`; providing the plugin does not enable it. Settings are stored per paragraph in the serialized `behavior_settings` base field: read them with `$paragraph->getBehaviorSetting($plugin_id, $key)`, and write them with `$paragraph->setBehaviorSettings($plugin_id, $settings)` before saving.
 
 <!-- kk:related:start -->
 # Related

@@ -24,16 +24,14 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Drupal navigation entries are split by type. Menu links live in `mymodule.links.menu.yml`, local tasks or tabs in `mymodule.links.task.yml`, and local action buttons in `mymodule.links.action.yml`.
+Navigation is split by type: menu links in `mymodule.links.menu.yml`, local tasks (tabs) in `mymodule.links.task.yml`, local actions in `mymodule.links.action.yml`.
 
-Menu links point to a `route_name` and can specify parent items such as `system.admin_config`, `system.admin_config_system`, `system.admin_content`, or `system.admin_structure`. Local task `base_route` values group tabs on the same page, while local action `appears_on` lists the routes where the button displays.
-
-`weight` controls ordering with lower values first. Menu changes require a cache rebuild, commonly with `drush cr`.
+Menu links name a `route_name` and a parent such as `system.admin_config`, `system.admin_config_system`, `system.admin_content`, or `system.admin_structure`. Tasks sharing a `base_route` form one tab set; an action's `appears_on` lists its routes. Lower `weight` comes first. Rebuild caches (`drush cr`) after changes.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-custom-breadcrumb-builders](../../data-cache/cache-render/practice-custom-breadcrumb-builders.md)
+- Related: [practice-custom-breadcrumb-builders](../../data-cache/cache-render/rendering/practice-custom-breadcrumb-builders.md)
 - Related: [practice-drupal-redirect-programmatic-redirects-and-events](practice-drupal-redirect-programmatic-redirects-and-events.md)
 - Related: [practice-generate-drupal-urls-with-url-and-link-objects](practice-generate-drupal-urls-with-url-and-link-objects.md)
 <!-- kk:related:end -->

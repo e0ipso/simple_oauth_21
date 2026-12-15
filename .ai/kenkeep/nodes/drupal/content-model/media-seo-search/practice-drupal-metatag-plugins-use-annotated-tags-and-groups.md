@@ -21,9 +21,11 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-If the project already uses `drupal/metatag` for SEO metadata, extend it as follows. Do not add a dependency on `metatag` only because this node recommends it. In a contrib module, add it only when the module's own feature cannot work without it. Custom tag plugins are discovered with `@MetatagTag` annotations and can extend bases such as `MetaNameBase`; custom admin grouping uses `@MetatagGroup` annotations and `GroupBase`. Groups organize tags in the admin UI. For image metadata, set the tag type to `image`.
+If the project already uses `drupal/metatag`, extend it as follows. This alone does not justify a dependency on `metatag` (see the contrib dependencies node).
 
-Google Scholar tags are not a general Schema.org solution. If the project already uses the `schema_metatag` project, put Schema.org structured data there. Do not add a dependency on `schema_metatag` only because this node recommends it. In a contrib module, add it only when the module's own feature cannot work without it. Programmatic consumers should use the `metatag.manager` service and `tagsFromEntityWithDefaults($entity)` to obtain entity tags with defaults applied. Metatag plugin discovery is annotation-based, not PHP 8 attributes.
+Custom tags are `@MetatagTag` annotated plugins on bases such as `MetaNameBase`; admin UI groups are `@MetatagGroup` annotated plugins on `GroupBase`. Discovery uses annotations, not PHP 8 attributes. Set the tag type to `image` for image metadata. Get an entity's tags with defaults applied from `metatag.manager` with `tagsFromEntityWithDefaults($entity)`.
+
+Google Scholar tags are not a Schema.org solution. If the project already uses `schema_metatag`, put Schema.org data there; the same dependency rule applies to `schema_metatag`.
 
 <!-- kk:related:start -->
 # Related

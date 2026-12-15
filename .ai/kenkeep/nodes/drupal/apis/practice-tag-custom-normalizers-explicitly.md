@@ -20,20 +20,20 @@ kk_derived_from:
 kk_relates_to:
   - map-advanced-drupal-service-patterns
   - map-drupal-service-definitions-and-common-services
-  - map-jsonrpc-method-plugins
+  - practice-use-jsonrpc-for-business-logic
 kk_depends_on: []
 kk_confidence: high
 ---
-When adding a custom serialization normalizer, extend the appropriate base such as `ContentEntityNormalizer`, implement `getSupportedTypes()` for the supported class or interface, and adjust normalized data in `normalize()` by adding computed values or removing internal fields.
+A custom normalizer extends a base such as `ContentEntityNormalizer`, declares its class or interface in `getSupportedTypes()`, and adds computed values or removes internal fields in `normalize()`.
 
-Register the normalizer as a service with an explicit `normalizer` tag and `priority`. The documentation calls out that normalizer tags with priority are not autoconfigured, so the tag must stay in the service definition even when service defaults use autowire and autoconfigure.
+Register it as a service with an explicit `normalizer` tag and `priority`. These tags are not autoconfigured, so keep the tag even when service defaults use autowire and autoconfigure.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-advanced-drupal-service-patterns](../architecture/services/map-advanced-drupal-service-patterns.md)
 - Related: [map-drupal-service-definitions-and-common-services](../architecture/services/map-drupal-service-definitions-and-common-services.md)
-- Related: [map-jsonrpc-method-plugins](map-jsonrpc-method-plugins.md)
+- Related: [practice-use-jsonrpc-for-business-logic](practice-use-jsonrpc-for-business-logic.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

@@ -24,17 +24,17 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Drupal field types live under Plugin\Field\FieldType, use the FieldType attribute, and typically extend FieldItemBase. propertyDefinitions() defines typed data properties, while schema() defines database columns; keep those responsibilities separate.
+Field types live under `Plugin\Field\FieldType` with the `FieldType` attribute, usually extending `FieldItemBase`. `propertyDefinitions()` defines typed data properties and `schema()` defines database columns; keep them separate.
 
-Implement isEmpty() carefully because it determines whether the field has a value. Override mainPropertyName() when the field has a primary property for shorthand access; return NULL when there is no single main property.
+`isEmpty()` decides whether the field has a value, so implement it carefully. Override `mainPropertyName()` for shorthand access, returning NULL when there is no single main property.
 
-Use storage and field settings forms for configurable behavior, generateSampleValue() for devel_generate and tests, and getConstraints() or base field constraints for validation. preSave() returns no value, while postSave() returns a boolean to trigger a re-save of field values.
+Use storage and field settings forms for configuration, `generateSampleValue()` for devel_generate and tests, and `getConstraints()` or base field constraints for validation. `preSave()` returns nothing; `postSave()` returns a boolean that triggers a re-save of field values.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [practice-computed-fields-are-computed-on-access](../../content-model/entities-fields/practice-computed-fields-are-computed-on-access.md)
-- Related: [practice-field-formatters-return-render-arrays](../cache-render/practice-field-formatters-return-render-arrays.md)
+- Related: [practice-field-formatters-return-render-arrays](../cache-render/rendering/practice-field-formatters-return-render-arrays.md)
 - Related: [practice-field-widgets-build-form-elements](../../presentation/forms/practice-field-widgets-build-form-elements.md)
 <!-- kk:related:end -->
 

@@ -17,20 +17,18 @@ kk_derived_from:
   - >-
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Layout%21LayoutDefault.php/class/LayoutDefault/11.x
 kk_relates_to:
-  - map-layout-builder-companion-modules
   - map-layout-builder-page-assembly
   - map-non-form-render-element-types
 kk_depends_on: []
 kk_confidence: medium
 ---
-Layout plugins provide reusable page layout templates with named regions for Layout Builder and other layout-consuming modules. A `*.layouts.yml` definition can declare the label, category, template, optional `icon_map`, and region labels.
+Layout plugins are reusable templates with named regions for Layout Builder and other consumers. A `*.layouts.yml` entry declares label, category, template, region labels, and an optional `icon_map` for the Layout Builder preview.
 
-Use YAML-only layouts for simple region containers. Add a PHP layout class when the layout needs configuration, such as width options or computed CSS classes. Layout templates receive `content.<region_name>` and `attributes`, and `icon_map` controls the visual preview shown in the Layout Builder UI.
+Use YAML-only layouts for plain region containers. Add a PHP layout class when the layout needs configuration, such as width options or computed CSS classes. Templates receive `content.<region_name>` and `attributes`.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [map-layout-builder-companion-modules](map-layout-builder-companion-modules.md)
 - Related: [map-layout-builder-page-assembly](map-layout-builder-page-assembly.md)
 - Related: [map-non-form-render-element-types](../../presentation/frontend-theme/map-non-form-render-element-types.md)
 <!-- kk:related:end -->

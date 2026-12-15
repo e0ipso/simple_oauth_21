@@ -22,9 +22,7 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Create custom Media Library upload or creation interfaces by extending `AddFormBase`.
-
-Implement `buildInputElement()` for the custom input UI, use the add button submit handler to collect submitted source values, and call `processInputValues()` so the form creates media entities through the Media Library add-form flow.
+Custom Media Library add forms extend `AddFormBase`: build the input UI in `buildInputElement()`, collect source values in the add button's submit handler, and call `processInputValues()` so the add-form flow creates the media entities.
 
 <!-- kk:related:start -->
 # Related

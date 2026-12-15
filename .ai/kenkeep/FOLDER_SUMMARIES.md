@@ -43,6 +43,13 @@ summaries:
   drupal/data-cache/cache-render: >-
     render arrays, cacheability metadata, cache tags, cache contexts, and
     invalidation; read before changing rendered output.
+  drupal/data-cache/cache-render/cache-metadata: >-
+    cache tags, contexts, max-age, cacheable dependencies and cache backends for
+    render arrays, blocks, plugins and services; read before adding or debugging
+    caching of rendered or computed output
+  drupal/data-cache/cache-render/rendering: >-
+    entity display modes, field formatters, breadcrumbs, tokens and Layout
+    Builder overrides; read when changing how entities or pages render
   drupal/data-cache/database: >-
     Database API and custom table transaction rules; read before writing custom
     SQL or custom-table storage.
@@ -73,6 +80,12 @@ summaries:
   drupal/quality: >-
     testing, code quality, debugging workflow, and generated-code review; read
     before adding test coverage or quality gates.
+  drupal/quality/code-review-debugging: >-
+    coding standards, static analysis, debugging tools and review of generated
+    code; read before committing code or running quality gates
+  drupal/quality/testing: >-
+    test tiers, test scope, assertion budget, security coverage tests and the CI
+    baseline; read before writing, running or reviewing tests
   drupal/security: >-
     security, access control, validation, secrets, file handling, and safe query
     patterns; read before handling input or protected data.
@@ -85,6 +98,16 @@ summaries:
   drupal/security/input-output: >-
     server-side validation, XSS prevention, file upload safety, stream wrappers,
     and security checklists; read before processing user input or output.
+  drupal/security/input-output/input-files: >-
+    server-side input validation, validation constraints, file uploads and
+    stream wrappers; read before accepting user input or files
+  drupal/security/input-output/oauth-policy: >-
+    the simple_oauth_21 security scope, threat model, secure defaults, client
+    registration trust and disclosure rules; read before triaging a security
+    finding, changing client registration, or publishing a security fix
+  drupal/security/input-output/output-queries: >-
+    XSS-safe output, safe custom SQL and common vulnerability patterns by
+    context; read before rendering untrusted data or writing queries
   drupal/tooling: >-
     Drush, migrations, updates, install hooks, docs maps, and developer tooling;
     read before changing CLI or maintenance workflows.
@@ -104,6 +127,8 @@ summaries:
 - `drupal/contrib`: contributed module development: core version ranges, drupal.org GitLab CI, ddev-drupal-contrib, dependencies, deprecations, patches, and default config; read before writing or changing a module that other sites install. These nodes replace site habits such as config sync, deployment checklists and editing code in place. Nodes in other branches that recommend a contrib module apply only when the project already uses that module; do not add a dependency because a node recommends it.
 - `drupal/data-cache`: cache metadata, render caching, state, config, storage, and database rules; read before persisting or caching data.
 - `drupal/data-cache/cache-render`: render arrays, cacheability metadata, cache tags, cache contexts, and invalidation; read before changing rendered output.
+- `drupal/data-cache/cache-render/cache-metadata`: cache tags, contexts, max-age, cacheable dependencies and cache backends for render arrays, blocks, plugins and services; read before adding or debugging caching of rendered or computed output
+- `drupal/data-cache/cache-render/rendering`: entity display modes, field formatters, breadcrumbs, tokens and Layout Builder overrides; read when changing how entities or pages render
 - `drupal/data-cache/database`: Database API and custom table transaction rules; read before writing custom SQL or custom-table storage.
 - `drupal/data-cache/storage-config`: Config, State, Key-Value, TempStore, and runtime storage boundaries; read before storing settings or workflow state.
 - `drupal/presentation`: forms, routes, menus, AJAX, frontend assets, theme output, and user-facing UI behavior; read before building Drupal UI.
@@ -114,8 +139,13 @@ summaries:
 - `drupal/processing/queues-cron`: queue workers, queue APIs, cron safety, batch APIs, and idempotent processing; read before adding background jobs.
 - `drupal/processing/workflows`: workflow and content moderation state handling; read before changing moderation or transition logic.
 - `drupal/quality`: testing, code quality, debugging workflow, and generated-code review; read before adding test coverage or quality gates.
+- `drupal/quality/code-review-debugging`: coding standards, static analysis, debugging tools and review of generated code; read before committing code or running quality gates
+- `drupal/quality/testing`: test tiers, test scope, assertion budget, security coverage tests and the CI baseline; read before writing, running or reviewing tests
 - `drupal/security`: security, access control, validation, secrets, file handling, and safe query patterns; read before handling input or protected data.
 - `drupal/security/access`: entity, route, form, and JSON-RPC access checks with cacheable access results; read before changing authorization.
 - `drupal/security/data-secrets`: SQL injection prevention, custom-table query safety, permissions, and secrets handling; read before touching sensitive data.
 - `drupal/security/input-output`: server-side validation, XSS prevention, file upload safety, stream wrappers, and security checklists; read before processing user input or output.
+- `drupal/security/input-output/input-files`: server-side input validation, validation constraints, file uploads and stream wrappers; read before accepting user input or files
+- `drupal/security/input-output/oauth-policy`: the simple_oauth_21 security scope, threat model, secure defaults, client registration trust and disclosure rules; read before triaging a security finding, changing client registration, or publishing a security fix
+- `drupal/security/input-output/output-queries`: XSS-safe output, safe custom SQL and common vulnerability patterns by context; read before rendering untrusted data or writing queries
 - `drupal/tooling`: Drush, migrations, updates, install hooks, docs maps, and developer tooling; read before changing CLI or maintenance workflows.

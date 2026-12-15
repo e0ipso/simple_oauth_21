@@ -23,7 +23,7 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-Define batches with a title, operations, and a finished callback, then register them with batch_set(). Operation callbacks should initialize $context['sandbox'] state, process a bounded chunk, append useful results, set $context['finished'] as progress/max, and update $context['message']. Use the finished callback to report completion or failure. Prefer BatchBuilder when an OOP construction style fits the surrounding code.
+A batch has a title, operations, and a finished callback, and is registered with `batch_set()`; `BatchBuilder` gives an OOP alternative. Each operation initializes `$context['sandbox']`, processes a bounded chunk, appends results, sets `$context['finished']` to progress/max, and updates `$context['message']`. The finished callback reports success or failure.
 
 <!-- kk:related:start -->
 # Related

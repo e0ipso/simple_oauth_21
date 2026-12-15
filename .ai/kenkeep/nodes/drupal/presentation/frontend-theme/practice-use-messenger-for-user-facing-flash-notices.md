@@ -22,9 +22,9 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-Use `MessengerInterface` or `$this->messenger()` for one-time status, warning, and error messages shown to users. Messages are stored in the session flash bag, persist across redirects, render once, and are then cleared.
+Show one-time status, warning, and error messages with `MessengerInterface` or `$this->messenger()`. They live in the session flash bag, survive redirects, and render once.
 
-Do not use Messenger for backend audit or debug logging; use the Logger service for that audience. In object-oriented code, prefer dependency injection or existing framework traits, and reserve `\Drupal::messenger()` for procedural code.
+Audit and debug records go to the Logger, not Messenger. Inject the service or use framework traits; keep `\Drupal::messenger()` for procedural code.
 
 <!-- kk:related:start -->
 # Related

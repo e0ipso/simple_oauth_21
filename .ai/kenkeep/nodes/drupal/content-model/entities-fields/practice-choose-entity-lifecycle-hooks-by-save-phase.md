@@ -20,9 +20,9 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Entity save hooks fire in the order `presave`, then `insert` for new entities or `update` for existing entities. Core has entity class `postSave()` methods, but no generic `hook_entity_postsave()` hook. Use `presave` for pre-storage changes and `insert` or `update` for side effects after the entity has been written.
+Save hooks run `presave`, then `insert` (new) or `update` (existing). There is no `hook_entity_postsave()`; only entity classes have `postSave()`. Change data in `presave`; run side effects after the write in `insert` or `update`.
 
-Use broad hooks such as `hook_entity_presave()` with explicit type and bundle guards. Use `predelete` for cleanup that must happen before deletion and `delete` for reactions after deletion. Treat `load` hooks sparingly because they affect load performance, and use `view` hooks for render-array changes before display.
+Guard broad hooks such as `hook_entity_presave()` by type and bundle. Clean up in `predelete` before deletion and react in `delete` after. Use `load` hooks sparingly because they slow loading, and `view` hooks for render-array changes.
 
 <!-- kk:related:start -->
 # Related

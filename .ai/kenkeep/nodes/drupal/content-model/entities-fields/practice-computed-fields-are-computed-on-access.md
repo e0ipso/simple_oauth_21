@@ -22,16 +22,14 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-For computed fields, create a custom field item list class that extends `FieldItemList`, uses `ComputedItemListTrait`, and implements `computeValue()` to populate `$this->list` entries.
+A computed field uses an item list class that extends `FieldItemList`, uses `ComputedItemListTrait`, and fills `$this->list` in `computeValue()`, one `$this->list[$delta]` per value.
 
-Register the field with `BaseFieldDefinition::create(...)`, `setComputed(TRUE)`, `setClass(<ItemList>::class)`, and display configuration as needed. Computed fields are not stored as normal field schema columns; their list values are computed lazily when accessed.
-
-If the computed list needs injected services, use `DependencySerializationTrait`. For multi-value computed fields, set multiple `$this->list[$delta]` entries.
+Register it with `BaseFieldDefinition::create(...)`, `setComputed(TRUE)`, `setClass(<ItemList>::class)`, and display settings. It has no storage columns; values are computed lazily on access. Use `DependencySerializationTrait` if the list needs injected services.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-field-formatters-return-render-arrays](../../data-cache/cache-render/practice-field-formatters-return-render-arrays.md)
+- Related: [practice-field-formatters-return-render-arrays](../../data-cache/cache-render/rendering/practice-field-formatters-return-render-arrays.md)
 - Related: [practice-field-types-define-storage-and-typed-data](../../data-cache/storage-config/practice-field-types-define-storage-and-typed-data.md)
 - Related: [practice-field-widgets-build-form-elements](../../presentation/forms/practice-field-widgets-build-form-elements.md)
 <!-- kk:related:end -->

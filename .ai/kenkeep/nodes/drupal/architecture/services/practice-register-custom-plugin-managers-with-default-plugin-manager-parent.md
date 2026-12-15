@@ -23,11 +23,9 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-Use existing plugin managers when possible. Common manager operations include `getDefinitions()`, `getSortedDefinitions()`, `getGroupedDefinitions()`, and `createInstance()`.
+Reuse existing plugin managers where possible: `getDefinitions()`, `getSortedDefinitions()`, `getGroupedDefinitions()`, `createInstance()`.
 
-For a custom plugin type, extend `DefaultPluginManager`, point discovery at the plugin subdirectory, provide the plugin interface and attribute class, configure alter info if needed, and set a cache backend.
-
-Register the manager service with `parent: default_plugin_manager`. The documentation explicitly notes that plugin managers need this parent because the required container arguments are not autowireable.
+A custom plugin type's manager extends `DefaultPluginManager`, points discovery at the plugin subdirectory, names the plugin interface and attribute class, and sets alter info if needed and a cache backend. Register it with `parent: default_plugin_manager`, because its container arguments are not autowireable.
 
 <!-- kk:related:start -->
 # Related

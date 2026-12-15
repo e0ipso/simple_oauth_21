@@ -16,22 +16,22 @@ kk_derived_from:
     https://api.drupal.org/api/drupal/core%21modules%21user%21src%21PermissionHandler.php/class/PermissionHandler/11.x
   - 'https://api.drupal.org/api/drupal/core%21core.api.php/group/user_api/11.x'
 kk_relates_to:
-  - practice-call-access-check-on-entity-queries
-  - practice-include-cache-metadata-in-entity-access-handlers
-  - practice-prefer-specific-form-and-neutral-access-hooks
+  - practice-route-access-requirements-and-cacheability
+  - practice-prefer-entity-query-for-entity-retrieval
+  - practice-return-cacheable-access-results
 kk_depends_on: []
 kk_confidence: medium
 ---
-Declare static permissions in `mymodule.permissions.yml`, and use `permission_callbacks` when permissions must be generated dynamically. Mark dangerous administrative permissions with `restrict access: true` so the UI shows the appropriate warning.
+Declare static permissions in `mymodule.permissions.yml` and generate dynamic ones with `permission_callbacks`. Mark dangerous admin permissions `restrict access: true` so the UI warns.
 
-On routes, `_permission` uses `+` for OR semantics and `,` for AND semantics inside one requirement. Separate route requirements are combined by the route access system. For programmatic checks, call `hasPermission()` on the current user account.
+Check programmatically with `hasPermission()` on the account.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-call-access-check-on-entity-queries](practice-call-access-check-on-entity-queries.md)
-- Related: [practice-include-cache-metadata-in-entity-access-handlers](practice-include-cache-metadata-in-entity-access-handlers.md)
-- Related: [practice-prefer-specific-form-and-neutral-access-hooks](practice-prefer-specific-form-and-neutral-access-hooks.md)
+- Related: [practice-route-access-requirements-and-cacheability](practice-route-access-requirements-and-cacheability.md)
+- Related: [practice-prefer-entity-query-for-entity-retrieval](../../content-model/entities-fields/practice-prefer-entity-query-for-entity-retrieval.md)
+- Related: [practice-return-cacheable-access-results](practice-return-cacheable-access-results.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

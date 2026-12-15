@@ -24,17 +24,17 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Drupal migrations are defined with migration YAML that includes an id, label, source plugin and identifiers, process mappings, destination plugin, and optional migration dependencies. Core migration plugin YAML commonly lives in a module `migrations/` directory; Migrate Plus config entities use `migrate_plus.migration.*` configuration.
+A migration YAML has an id, label, source plugin and ids, process mappings, destination plugin, and optional `migration_dependencies` for ordering. Core-style migrations live in a module's `migrations/` directory; Migrate Plus uses `migrate_plus.migration.*` config entities.
 
-Common core process plugins include get, default_value, skip_on_empty, migration_lookup, callback, static_map, and concat. `entity_lookup` and `entity_generate` are Migrate Plus process plugins, not Drupal core process plugins. Custom source plugins extend SourcePluginBase and provide initializeIterator(), fields(), and getIds().
+Core process plugins include get, default_value, skip_on_empty, migration_lookup, callback, static_map, and concat; `entity_lookup` and `entity_generate` come from Migrate Plus, not core. Custom sources extend `SourcePluginBase` with `initializeIterator()`, `fields()`, and `getIds()`.
 
-Run migrations with `drush migrate:import`, `migrate:rollback`, `migrate:status`, and `migrate:reset-status` (or `ddev drush ...` in DDEV). Use migration_dependencies to control order, and pass --update when re-importing changed items.
+Run with `drush migrate:import`, `migrate:rollback`, `migrate:status`, and `migrate:reset-status` (or `ddev drush ...`); pass `--update` to re-import changed items.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [practice-define-drush-commands-with-attributes-and-autowiring](practice-define-drush-commands-with-attributes-and-autowiring.md)
-- Related: [practice-account-for-layout-builder-overrides](../data-cache/cache-render/practice-account-for-layout-builder-overrides.md)
+- Related: [practice-account-for-layout-builder-overrides](../data-cache/cache-render/rendering/practice-account-for-layout-builder-overrides.md)
 - Related: [practice-align-content-entity-keys-with-base-fields](../content-model/layout-paragraphs/practice-align-content-entity-keys-with-base-fields.md)
 <!-- kk:related:end -->
 

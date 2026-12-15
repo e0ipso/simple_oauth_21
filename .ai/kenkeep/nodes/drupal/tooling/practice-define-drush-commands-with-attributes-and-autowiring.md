@@ -2,8 +2,8 @@
 type: practice
 title: Define Drush commands with attributes and autowiring
 description: >-
-  Custom Drush commands should use Symfony Console command classes,
-  AutowireTrait, constructor injection, and structured output helpers.
+  Build Drush 13.7+/14 commands as Symfony Console classes with #[AsCommand],
+  AutowireTrait, and constructor injection.
 tags:
   - drupal
   - drush
@@ -14,23 +14,28 @@ kk_derived_from:
   - 'https://www.drush.org/14.x/commands/'
   - 'https://www.drush.org/14.x/dependency-injection/'
   - 'https://www.drush.org/14.x/output-formats-filters/'
+  - 'https://www.drush.org/14.x/generators/'
 kk_relates_to:
   - map-drupal-migrate-api-reference
   - practice-handle-drush-command-io-and-failures-explicitly
-  - practice-use-autowired-attribute-drush-commands
+  - map-advanced-drupal-service-patterns
+  - practice-review-and-finish-generated-drupal-code
 kk_depends_on: []
 kk_confidence: medium
 ---
-Define custom Drush commands under `src/Drush/Commands`. On Drush 13.7+/14, prefer one Symfony Console command class per file with `#[AsCommand]`, `configure()` for arguments/options, `execute()` for CLI flow, and `AutowireTrait` for service injection.
+Drush command classes live in `src/Drush/Commands/`, in a namespace ending in `\Drush\Commands`. On Drush 13.7+/14, write one Symfony Console command per file with `#[AsCommand]`, its class and file name ending in `Command.php`; older annotated commandfiles often end in `Commands`. Attribute/annotation commandfiles and `DrushCommands` are legacy in Drush 14.
 
-Drush attribute/annotation commandfiles and `DrushCommands` are legacy patterns in Drush 14. Only add `drush.services.yml` for old commandfiles that cannot use `AutowireTrait`; that service file is distinct from a module `.services.yml`. Use constructor injection for dependencies and Symfony Console or Drush formatter helpers for output.
+Set name, aliases, usage, and visibility with Symfony Console attributes; arguments and options in `configure()` (unless using Symfony 7.4 invokable attributes); the flow in `execute()`. Use Drush attributes only for formatter, optionset, or validation metadata.
+
+Add `AutowireTrait` and inject through the constructor, with `#[Autowire(service: ...)]` only when a specific service ID is needed. Commands matching Drush's discovery rules need no `drush.services.yml`; it is only for old commandfiles that cannot use `AutowireTrait`, and is separate from the module's `.services.yml`. Output through Symfony Console or Drush formatters.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-drupal-migrate-api-reference](map-drupal-migrate-api-reference.md)
 - Related: [practice-handle-drush-command-io-and-failures-explicitly](practice-handle-drush-command-io-and-failures-explicitly.md)
-- Related: [practice-use-autowired-attribute-drush-commands](practice-use-autowired-attribute-drush-commands.md)
+- Related: [map-advanced-drupal-service-patterns](../architecture/services/map-advanced-drupal-service-patterns.md)
+- Related: [practice-review-and-finish-generated-drupal-code](../quality/code-review-debugging/practice-review-and-finish-generated-drupal-code.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->
@@ -39,4 +44,5 @@ Drush attribute/annotation commandfiles and `DrushCommands` are legacy patterns 
 [1] [https://www.drush.org/14.x/commands/](https://www.drush.org/14.x/commands/)
 [2] [https://www.drush.org/14.x/dependency-injection/](https://www.drush.org/14.x/dependency-injection/)
 [3] [https://www.drush.org/14.x/output-formats-filters/](https://www.drush.org/14.x/output-formats-filters/)
+[4] [https://www.drush.org/14.x/generators/](https://www.drush.org/14.x/generators/)
 <!-- kk:citations:end -->

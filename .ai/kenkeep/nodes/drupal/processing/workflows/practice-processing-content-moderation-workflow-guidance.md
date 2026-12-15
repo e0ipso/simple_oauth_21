@@ -18,21 +18,31 @@ kk_derived_from:
     https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21StateTransitionValidationInterface.php/interface/StateTransitionValidationInterface/11.x
   - >-
     https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21Permissions.php/class/Permissions/11.x
+  - >-
+    https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Attribute%21WorkflowType.php/class/WorkflowType/11.x
+  - >-
+    https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Plugin%21WorkflowTypeBase.php/class/WorkflowTypeBase/11.x
 kk_relates_to:
-  - map-processing-workflow-moderation-map
   - map-advanced-drupal-service-patterns
   - map-ajax-command-reference-surface
+  - practice-account-for-layout-builder-overrides
+  - practice-align-content-entity-keys-with-base-fields
 kk_depends_on: []
 kk_confidence: high
 ---
-Attach bundles to a Workflow entity through the ContentModeration workflow type plugin. Inject content_moderation.moderation_information to detect moderated entities, resolve workflows, check pending revisions, and identify live revisions. Read or set the moderation_state field to transition content; do not set status directly on moderated entities because presave logic syncs publication status from the workflow state's published flag. Validate user transitions with content_moderation.state_transition_validation, remember transition permissions use the pattern 'use <workflow_id> transition <transition_id>', and react to state changes in hook_entity_presave by comparing the original and new moderation_state values.
+`content_moderation` adds editorial states such as Draft, Review, and Published. Bundles join a Workflow entity through the ContentModeration workflow type plugin, which also exposes states and transitions. Custom workflow behavior goes in a `WorkflowType` plugin extending `WorkflowTypeBase`.
+
+Use `content_moderation.moderation_information` (`ModerationInformationInterface`) to detect moderated entities, resolve workflows, and find pending and live revisions. Transition by setting `moderation_state` and saving. Never set `status` directly on moderated entities: presave syncs it from the state's published flag.
+
+Validate user transitions with `content_moderation.state_transition_validation`; transition permissions are `use <workflow_id> transition <transition_id>`. React to state changes in `hook_entity_presave` by comparing original and new `moderation_state`.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [map-processing-workflow-moderation-map](map-processing-workflow-moderation-map.md)
 - Related: [map-advanced-drupal-service-patterns](../../architecture/services/map-advanced-drupal-service-patterns.md)
 - Related: [map-ajax-command-reference-surface](../../presentation/frontend-theme/map-ajax-command-reference-surface.md)
+- Related: [practice-account-for-layout-builder-overrides](../../data-cache/cache-render/rendering/practice-account-for-layout-builder-overrides.md)
+- Related: [practice-align-content-entity-keys-with-base-fields](../../content-model/layout-paragraphs/practice-align-content-entity-keys-with-base-fields.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->
@@ -41,4 +51,6 @@ Attach bundles to a Workflow entity through the ContentModeration workflow type 
 [1] [https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21ModerationInformationInterface.php/interface/ModerationInformationInterface/11.x](https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21ModerationInformationInterface.php/interface/ModerationInformationInterface/11.x)
 [2] [https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21StateTransitionValidationInterface.php/interface/StateTransitionValidationInterface/11.x](https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21StateTransitionValidationInterface.php/interface/StateTransitionValidationInterface/11.x)
 [3] [https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21Permissions.php/class/Permissions/11.x](https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21Permissions.php/class/Permissions/11.x)
+[4] [https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Attribute%21WorkflowType.php/class/WorkflowType/11.x](https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Attribute%21WorkflowType.php/class/WorkflowType/11.x)
+[5] [https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Plugin%21WorkflowTypeBase.php/class/WorkflowTypeBase/11.x](https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Plugin%21WorkflowTypeBase.php/class/WorkflowTypeBase/11.x)
 <!-- kk:citations:end -->

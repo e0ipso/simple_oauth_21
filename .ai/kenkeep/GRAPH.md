@@ -1,11 +1,11 @@
 ---
 schema_version: 3
-nodes_hash: 'sha256:36c865ef6cd3894962dd9467e0b045563c0d9a7f5463adab37ff40214d9669f8'
-node_count: 150
+nodes_hash: 'sha256:0ccbce6017b104ea48b399e2497925c76fca1fa40ef3210ae65caea23ebe72ea'
+node_count: 128
 ---
 # kenkeep Graph
 
-Total nodes: 150
+Total nodes: 128
 
 ## map-advanced-drupal-service-patterns
 
@@ -22,17 +22,8 @@ Total nodes: 150
 - **title:** AJAX command reference surface
 - **path:** drupal/presentation/frontend-theme/map-ajax-command-reference-surface.md
 - **tags:** frontend, ajax, reference, drupal
-- **relates_to:** practice-use-drupal-ajax-for-dynamic-interactions, practice-attach-frontend-assets-through-libraries, practice-modal-dialog-route-links
+- **relates_to:** practice-use-drupal-ajax-form-patterns, practice-attach-frontend-assets-through-libraries, practice-modal-dialog-route-links
 - **derived_from:** https://api.drupal.org/api/drupal/core%21core.api.php/group/ajax/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Ajax%21CommandInterface.php/interface/CommandInterface/11.x, https://api.drupal.org/api/drupal/core%21misc%21ajax.js/11.x
-
-## map-data-storage-api-purposes
-
-- **kind:** map
-- **title:** Data storage API purposes
-- **path:** drupal/data-cache/storage-config/map-data-storage-api-purposes.md
-- **tags:** storage, state, cache
-- **relates_to:** practice-do-not-write-directly-to-state-key-value-collection, practice-keep-runtime-storage-out-of-config-export, practice-account-for-layout-builder-overrides
-- **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/state-api/state-api-overview, https://www.drupal.org/docs/drupal-apis/configuration-api/configuration-api-overview, https://www.drupal.org/docs/drupal-apis/cache-api, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21TempStore%21PrivateTempStore.php/class/PrivateTempStore/11.x
 
 ## map-derivative-plugins-generate-dynamic-plugin-instances
 
@@ -40,17 +31,8 @@ Total nodes: 150
 - **title:** Derivative plugins generate dynamic plugin instances
 - **path:** drupal/architecture/plugins/map-derivative-plugins-generate-dynamic-plugin-instances.md
 - **tags:** drupal, plugins, derivatives
-- **relates_to:** practice-alter-and-debug-plugin-definitions-through-managers, practice-build-configurable-and-context-aware-plugins-with-cache-contexts, practice-define-action-plugins-with-access-and-type-scope
+- **relates_to:** practice-alter-and-debug-plugin-definitions-through-managers, practice-set-cache-metadata-on-block-plugin-builds, practice-define-action-plugins-with-access-and-type-scope
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/plugin-api/plugin-derivatives, https://www.drupal.org/docs/drupal-apis/configuration-api/configuration-entity-dependencies, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Component%21Plugin%21Derivative%21DeriverInterface.php/interface/DeriverInterface/11.x
-
-## map-developer-tools-drush-docs-map
-
-- **kind:** map
-- **title:** Developer tools Drush docs map
-- **path:** drupal/tooling/map-developer-tools-drush-docs-map.md
-- **tags:** docs, drush, developer-tools
-- **relates_to:** practice-define-drush-commands-with-attributes-and-autowiring, practice-handle-drush-command-io-and-failures-explicitly, practice-review-and-finish-generated-drupal-code
-- **derived_from:** https://www.drush.org/14.x/commands/, https://www.drush.org/14.x/dependency-injection/, https://www.drush.org/14.x/generators/
 
 ## map-drupal-entity-form-bases
 
@@ -58,7 +40,7 @@ Total nodes: 150
 - **title:** Drupal entity form bases
 - **path:** drupal/presentation/forms/map-drupal-entity-form-bases.md
 - **tags:** forms, entities, drupal
-- **relates_to:** practice-align-content-entity-keys-with-base-fields, practice-batch-load-entities-after-querying-ids, practice-call-access-check-on-entity-queries
+- **relates_to:** practice-align-content-entity-keys-with-base-fields, practice-prefer-entity-query-for-entity-retrieval
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21ContentEntityForm.php/class/ContentEntityForm/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityForm.php/class/EntityForm/11.x
 
 ## map-drupal-form-building-patterns
@@ -67,7 +49,7 @@ Total nodes: 150
 - **title:** Drupal form building patterns
 - **path:** drupal/presentation/forms/map-drupal-form-building-patterns.md
 - **tags:** forms, drupal, reference
-- **relates_to:** practice-define-schema-for-drupal-configuration, practice-entity-browser-integration-gotchas, practice-extend-addformbase-for-custom-media-add-forms
+- **relates_to:** practice-ship-environment-neutral-default-config-with-schema, practice-entity-browser-integration-gotchas, practice-extend-addformbase-for-custom-media-add-forms
 - **derived_from:** https://api.drupal.org/api/drupal/core%21core.api.php/group/form_api/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21ConfigFormBase.php/class/ConfigFormBase/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21ConfigTarget.php/class/ConfigTarget/11.x
 
 ## map-drupal-form-element-types-reference
@@ -76,7 +58,7 @@ Total nodes: 150
 - **title:** Drupal form element types reference
 - **path:** drupal/presentation/forms/map-drupal-form-element-types-reference.md
 - **tags:** forms, elements, reference
-- **relates_to:** map-drupal-form-building-patterns, practice-clean-up-tempstore-data-after-workflows, practice-define-schema-for-drupal-configuration
+- **relates_to:** map-drupal-form-building-patterns, practice-clean-up-tempstore-data-after-workflows, practice-ship-environment-neutral-default-config-with-schema
 - **derived_from:** https://api.drupal.org/api/drupal/elements/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Render%21Element%21Select.php/class/Select/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Render%21Element%21MachineName.php/class/MachineName/11.x
 
 ## map-drupal-mail-flow
@@ -85,7 +67,7 @@ Total nodes: 150
 - **title:** Drupal mail flow
 - **path:** drupal/architecture/services/map-drupal-mail-flow.md
 - **tags:** drupal, mail, plugins
-- **relates_to:** practice-alter-and-debug-plugin-definitions-through-managers, practice-build-configurable-and-context-aware-plugins-with-cache-contexts, practice-define-action-plugins-with-access-and-type-scope
+- **relates_to:** practice-alter-and-debug-plugin-definitions-through-managers, practice-set-cache-metadata-on-block-plugin-builds, practice-define-action-plugins-with-access-and-type-scope
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Mail%21MailManagerInterface.php/function/MailManagerInterface%3A%3Amail/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Mail%21MailManager.php/function/MailManager%3A%3AgetInstance/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Mail%21Plugin%21Mail%21TestMailCollector.php/class/TestMailCollector/11.x
 
 ## map-drupal-menu-navigation-yaml-files
@@ -119,10 +101,10 @@ Total nodes: 150
 
 - **kind:** map
 - **title:** Drupal security patterns by context
-- **path:** drupal/security/input-output/map-drupal-security-patterns-by-context.md
+- **path:** drupal/security/input-output/output-queries/map-drupal-security-patterns-by-context.md
 - **tags:** security, patterns, drupal
 - **relates_to:** practice-avoid-common-security-vulnerabilities, practice-handle-files-securely, practice-keep-secrets-out-of-code-and-config
-- **derived_from:** https://www.drupal.org/docs/drupal-apis/security-api, https://www.drupal.org/docs/administering-a-drupal-site/security-in-drupal, https://www.drupal.org/security
+- **derived_from:** https://www.drupal.org/docs/drupal-apis/security-api, https://www.drupal.org/docs/administering-a-drupal-site/security-in-drupal, https://www.drupal.org/security, https://www.drupal.org/docs/develop/security
 
 ## map-drupal-service-definitions-and-common-services
 
@@ -142,50 +124,14 @@ Total nodes: 150
 - **relates_to:** practice-account-for-layout-builder-overrides, practice-align-content-entity-keys-with-base-fields, practice-alter-and-debug-plugin-definitions-through-managers
 - **derived_from:** https://api.drupal.org/api/drupal/core%21includes%21theme.inc/function/hook_theme/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Template%21TwigExtension.php/class/TwigExtension/11.x, https://www.drupal.org/docs/develop/theming-drupal/twig-in-drupal
 
-## map-extensibility-docs-map
-
-- **kind:** map
-- **title:** Extensibility docs cover hooks, events, tokens, and updates
-- **path:** drupal/tooling/map-extensibility-docs-map.md
-- **tags:** docs, extensibility, map
-- **relates_to:** map-developer-tools-drush-docs-map, practice-account-for-layout-builder-overrides, practice-account-for-render-cache-max-age-gotchas
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Hook%21Attribute%21Hook.php/class/Hook/11.x, https://api.drupal.org/api/drupal/core%21core.api.php/group/hooks/11.x, https://www.drupal.org/docs/drupal-apis/update-api
-
-## map-jsonrpc-method-plugins
-
-- **kind:** map
-- **title:** JSON-RPC methods are attribute plugins
-- **path:** drupal/apis/map-jsonrpc-method-plugins.md
-- **tags:** http, jsonrpc, plugins
-- **relates_to:** practice-guard-jsonrpc-entity-crud-access, practice-test-jsonrpc-through-handler-and-http, practice-use-jsonrpc-for-business-logic
-- **derived_from:** https://www.drupal.org/project/jsonrpc, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/Attribute/JsonRpcMethod.php, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/JsonRpcObject/ParameterBag.php
-
-## map-layout-builder-companion-modules
-
-- **kind:** map
-- **title:** Layout Builder Companion Modules Cover Restrictions, Styles, And Attributes
-- **path:** drupal/content-model/layout-paragraphs/map-layout-builder-companion-modules.md
-- **tags:** drupal, layout, modules, site-architecture
-- **relates_to:** practice-account-for-layout-builder-overrides, practice-define-layout-plugins-by-complexity, practice-extend-layout-builder-with-storage-hooks-events
-- **derived_from:** https://www.drupal.org/project/layout_builder_restrictions, https://www.drupal.org/project/layout_builder_styles, https://www.drupal.org/project/layout_builder_component_attributes
-
 ## map-layout-builder-page-assembly
 
 - **kind:** map
 - **title:** Layout Builder Assembles Pages From Sections And Components
 - **path:** drupal/content-model/layout-paragraphs/map-layout-builder-page-assembly.md
 - **tags:** drupal, layout, content
-- **relates_to:** practice-account-for-layout-builder-overrides, practice-align-content-entity-keys-with-base-fields, practice-define-layout-plugins-by-complexity
-- **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Section.php/class/Section/11.x, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21SectionComponent.php/class/SectionComponent/11.x, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21DefaultsSectionStorage.php/class/DefaultsSectionStorage/11.x, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21OverridesSectionStorage.php/class/OverridesSectionStorage/11.x
-
-## map-media-library-state-vocabulary
-
-- **kind:** map
-- **title:** MediaLibraryState defines dialog selection parameters
-- **path:** drupal/content-model/media-seo-search/map-media-library-state-vocabulary.md
-- **tags:** drupal, media, state
-- **relates_to:** practice-entity-browser-integration-gotchas, practice-extend-addformbase-for-custom-media-add-forms, practice-processing-cron-advanced-safety
-- **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21MediaLibraryState.php/class/MediaLibraryState/11.x, https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21Plugin%21Field%21FieldWidget%21MediaLibraryWidget.php/class/MediaLibraryWidget/11.x
+- **relates_to:** practice-account-for-layout-builder-overrides, practice-align-content-entity-keys-with-base-fields, practice-define-layout-plugins-by-complexity, practice-extend-layout-builder-with-storage-hooks-events
+- **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Section.php/class/Section/11.x, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21SectionComponent.php/class/SectionComponent/11.x, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21DefaultsSectionStorage.php/class/DefaultsSectionStorage/11.x, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Plugin%21SectionStorage%21OverridesSectionStorage.php/class/OverridesSectionStorage/11.x, https://www.drupal.org/project/layout_builder_restrictions, https://www.drupal.org/project/layout_builder_styles, https://www.drupal.org/project/layout_builder_component_attributes
 
 ## map-media-library-three-component-architecture
 
@@ -193,8 +139,8 @@ Total nodes: 150
 - **title:** Media Library uses state, openers, and add forms
 - **path:** drupal/content-model/media-seo-search/map-media-library-three-component-architecture.md
 - **tags:** drupal, media, architecture
-- **relates_to:** practice-entity-browser-integration-gotchas, practice-extend-addformbase-for-custom-media-add-forms, practice-keep-business-logic-out-of-entity-classes
-- **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21MediaLibraryState.php/class/MediaLibraryState/11.x, https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21MediaLibraryOpenerInterface.php/interface/MediaLibraryOpenerInterface/11.x, https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21Form%21AddFormBase.php/class/AddFormBase/11.x
+- **relates_to:** practice-entity-browser-integration-gotchas, practice-extend-addformbase-for-custom-media-add-forms, practice-keep-business-logic-out-of-entity-classes, practice-processing-cron-basic-patterns
+- **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21MediaLibraryState.php/class/MediaLibraryState/11.x, https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21MediaLibraryOpenerInterface.php/interface/MediaLibraryOpenerInterface/11.x, https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21Form%21AddFormBase.php/class/AddFormBase/11.x, https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21Plugin%21Field%21FieldWidget%21MediaLibraryWidget.php/class/MediaLibraryWidget/11.x
 
 ## map-non-form-render-element-types
 
@@ -208,20 +154,11 @@ Total nodes: 150
 ## map-paragraphs-advanced-layout-library-performance
 
 - **kind:** map
-- **title:** Advanced Paragraphs Integrations Cover Layouts, Library Items, And Performance
+- **title:** Paragraphs structure, Layout Paragraphs, and Paragraphs Library
 - **path:** drupal/content-model/layout-paragraphs/map-paragraphs-advanced-layout-library-performance.md
 - **tags:** drupal, paragraphs, layout, site-architecture
-- **relates_to:** practice-account-for-layout-builder-overrides, practice-define-layout-plugins-by-complexity, practice-extend-layout-builder-with-storage-hooks-events
-- **derived_from:** https://www.drupal.org/project/layout_paragraphs, https://www.drupal.org/project/paragraphs_library, https://www.drupal.org/project/paragraphs
-
-## map-paragraphs-structured-content-composition
-
-- **kind:** map
-- **title:** Paragraphs Provide Structured Reusable Content Components
-- **path:** drupal/content-model/layout-paragraphs/map-paragraphs-structured-content-composition.md
-- **tags:** drupal, paragraphs, content
-- **relates_to:** practice-align-content-entity-keys-with-base-fields, practice-keep-paragraphs-depth-and-revisions-under-control, practice-use-entity-reference-revisions-for-paragraph-fields
-- **derived_from:** https://www.drupal.org/project/paragraphs, https://www.drupal.org/project/entity_reference_revisions
+- **relates_to:** practice-account-for-layout-builder-overrides, practice-define-layout-plugins-by-complexity, practice-extend-layout-builder-with-storage-hooks-events, practice-align-content-entity-keys-with-base-fields, practice-keep-paragraphs-depth-and-revisions-under-control, practice-use-entity-reference-revisions-for-paragraph-fields
+- **derived_from:** https://www.drupal.org/project/layout_paragraphs, https://www.drupal.org/project/paragraphs_library, https://www.drupal.org/project/paragraphs, https://www.drupal.org/project/entity_reference_revisions
 
 ## map-private-and-shared-tempstore-roles
 
@@ -229,17 +166,26 @@ Total nodes: 150
 - **title:** Private and Shared TempStore roles
 - **path:** drupal/data-cache/storage-config/map-private-and-shared-tempstore-roles.md
 - **tags:** tempstore, storage, forms
-- **relates_to:** practice-clean-up-tempstore-data-after-workflows, practice-define-schema-for-drupal-configuration, practice-do-not-write-directly-to-state-key-value-collection
+- **relates_to:** practice-clean-up-tempstore-data-after-workflows, practice-ship-environment-neutral-default-config-with-schema, practice-keep-runtime-storage-out-of-config-export
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21TempStore%21PrivateTempStore.php/class/PrivateTempStore/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21TempStore%21SharedTempStore.php/class/SharedTempStore/11.x
 
-## map-processing-workflow-moderation-map
+## map-registrationtype-enum-and-the-registration-type-consumer-field
 
 - **kind:** map
-- **title:** Workflow API backs content moderation states and transitions
-- **path:** drupal/processing/workflows/map-processing-workflow-moderation-map.md
-- **tags:** drupal, workflow, moderation
-- **relates_to:** practice-processing-content-moderation-workflow-guidance, practice-account-for-layout-builder-overrides, practice-align-content-entity-keys-with-base-fields
-- **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Attribute%21WorkflowType.php/class/WorkflowType/11.x, https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Plugin%21WorkflowTypeBase.php/class/WorkflowTypeBase/11.x, https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21ModerationInformationInterface.php/interface/ModerationInformationInterface/11.x
+- **title:** RegistrationType enum and the registration_type consumer field
+- **path:** drupal/security/input-output/oauth-policy/map-registrationtype-enum-and-the-registration-type-consumer-field.md
+- **tags:** client-registration, dcr, consumers, enum
+- **relates_to:** practice-registrant-updates-reset-administrator-granted-consent-trust, practice-treat-anonymous-client-registration-and-token-bypass-permissions-as-design
+- **derived_from:** 8262b18c-94cb-4fa6-ac62-37606eda41e5:map:0
+
+## map-repository-served-unsaved-consumers
+
+- **kind:** map
+- **title:** Repository-served (unsaved) consumers
+- **path:** map-repository-served-unsaved-consumers.md
+- **tags:** consumers, client-repository, simple-oauth, integration
+- **relates_to:** map-registrationtype-enum-and-the-registration-type-consumer-field
+- **derived_from:** e8759211-e47c-42b2-9be9-872255cd32af:map:0
 
 ## map-rest-resource-plugins
 
@@ -247,7 +193,7 @@ Total nodes: 150
 - **title:** REST resources are ResourceBase plugins
 - **path:** drupal/apis/map-rest-resource-plugins.md
 - **tags:** http, rest, plugins
-- **relates_to:** map-jsonrpc-method-plugins, practice-alter-and-debug-plugin-definitions-through-managers, practice-build-configurable-and-context-aware-plugins-with-cache-contexts
+- **relates_to:** practice-use-jsonrpc-for-business-logic, practice-alter-and-debug-plugin-definitions-through-managers, practice-set-cache-metadata-on-block-plugin-builds
 - **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21rest%21src%21Attribute%21RestResource.php/class/RestResource/11.x, https://api.drupal.org/api/drupal/core%21modules%21rest%21src%21Plugin%21ResourceBase.php/class/ResourceBase/11.x, https://api.drupal.org/api/drupal/core%21modules%21rest%21src%21ModifiedResourceResponse.php/class/ModifiedResourceResponse/11.x
 
 ## map-search-api-concepts-and-extension-points
@@ -256,7 +202,7 @@ Total nodes: 150
 - **title:** Search API concepts and extension points
 - **path:** drupal/content-model/media-seo-search/map-search-api-concepts-and-extension-points.md
 - **tags:** search, drupal, api
-- **relates_to:** practice-handle-search-api-indexing-gotchas, practice-processing-queue-api-operations, practice-account-for-layout-builder-overrides
+- **relates_to:** practice-handle-search-api-indexing-gotchas, practice-processing-queue-error-handling-idempotency, practice-account-for-layout-builder-overrides
 - **derived_from:** https://www.drupal.org/project/search_api, https://www.drupal.org/docs/8/modules/search-api/developer-documentation/create-custom-fields-using-a-custom-processor
 
 ## map-single-directory-components-structure
@@ -268,40 +214,31 @@ Total nodes: 150
 - **relates_to:** practice-account-for-layout-builder-overrides, practice-align-content-entity-keys-with-base-fields, practice-alter-and-debug-plugin-definitions-through-managers
 - **derived_from:** https://www.drupal.org/docs/develop/theming-drupal/using-single-directory-components, https://api.drupal.org/api/drupal/core%21modules%21sdc%21src%21Element%21ComponentElement.php/class/ComponentElement/11.x, https://api.drupal.org/api/drupal/core%21modules%21sdc%21src%21Component%21ComponentMetadata.php/class/ComponentMetadata/11.x
 
-## map-symfony-events-and-custom-events
-
-- **kind:** map
-- **title:** Symfony events and custom events
-- **path:** drupal/architecture/services/map-symfony-events-and-custom-events.md
-- **tags:** drupal, events, services
-- **relates_to:** practice-cache-computed-service-data-with-cachebackendinterface, practice-register-custom-plugin-managers-with-default-plugin-manager-parent, practice-register-media-library-custom-openers-as-services
-- **derived_from:** https://api.drupal.org/api/drupal/core%21core.api.php/group/events/11.x, https://www.drupal.org/node/3357408
-
 ## map-typed-entity-wrapper-structure
 
 - **kind:** map
 - **title:** Typed Entity wrapper structure
 - **path:** drupal/content-model/entities-fields/map-typed-entity-wrapper-structure.md
 - **tags:** drupal, entities, typed-entity
-- **relates_to:** practice-keep-business-logic-out-of-entity-classes, practice-align-content-entity-keys-with-base-fields, practice-batch-load-entities-after-querying-ids
+- **relates_to:** practice-keep-business-logic-out-of-entity-classes, practice-align-content-entity-keys-with-base-fields, practice-prefer-entity-query-for-entity-retrieval
 - **derived_from:** https://www.drupal.org/project/typed_entity
 
 ## practice-account-for-layout-builder-overrides
 
 - **kind:** practice
 - **title:** Account For Layout Builder Override Side Effects
-- **path:** drupal/data-cache/cache-render/practice-account-for-layout-builder-overrides.md
+- **path:** drupal/data-cache/cache-render/rendering/practice-account-for-layout-builder-overrides.md
 - **tags:** drupal, layout, cache
-- **relates_to:** map-layout-builder-companion-modules, map-layout-builder-page-assembly, map-paragraphs-advanced-layout-library-performance
+- **relates_to:** map-layout-builder-page-assembly, map-paragraphs-advanced-layout-library-performance
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/layout-api, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Field%21LayoutSectionItemList.php/class/LayoutSectionItemList/11.x, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Entity%21LayoutBuilderEntityViewDisplay.php/class/LayoutBuilderEntityViewDisplay/11.x
 
 ## practice-account-for-render-cache-max-age-gotchas
 
 - **kind:** practice
 - **title:** Account for render cache max-age gotchas
-- **path:** drupal/data-cache/cache-render/practice-account-for-render-cache-max-age-gotchas.md
+- **path:** drupal/data-cache/cache-render/cache-metadata/practice-account-for-render-cache-max-age-gotchas.md
 - **tags:** cache, render, gotcha
-- **relates_to:** practice-build-render-arrays-with-cache-metadata, practice-use-cacheable-dependencies-for-render-cache-metadata, practice-vary-render-cache-with-cache-contexts
+- **relates_to:** practice-build-render-arrays-with-cache-metadata, practice-use-cacheable-dependencies-for-render-cache-metadata
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/cache-api/cache-max-age, https://www.drupal.org/docs/drupal-apis/cache-api/cache-contexts, https://www.drupal.org/docs/administering-a-drupal-site/internal-page-cache
 
 ## practice-align-content-entity-keys-with-base-fields
@@ -310,16 +247,16 @@ Total nodes: 150
 - **title:** Align content entity keys with base fields
 - **path:** drupal/content-model/layout-paragraphs/practice-align-content-entity-keys-with-base-fields.md
 - **tags:** drupal, entities, content
-- **relates_to:** map-drupal-entity-form-bases, map-layout-builder-page-assembly, map-paragraphs-structured-content-composition
+- **relates_to:** map-drupal-entity-form-bases, map-layout-builder-page-assembly, map-paragraphs-advanced-layout-library-performance
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21Attribute%21ContentEntityType.php/class/ContentEntityType/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Field%21BaseFieldDefinition.php/class/BaseFieldDefinition/11.x
 
 ## practice-alter-and-debug-plugin-definitions-through-managers
 
 - **kind:** practice
 - **title:** Alter and debug plugin definitions through managers
-- **path:** drupal/quality/practice-alter-and-debug-plugin-definitions-through-managers.md
+- **path:** drupal/quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md
 - **tags:** drupal, plugins, debugging
-- **relates_to:** map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow, practice-build-configurable-and-context-aware-plugins-with-cache-contexts
+- **relates_to:** map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow, practice-set-cache-metadata-on-block-plugin-builds
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Plugin%21Discovery%21AlterDecorator.php/class/AlterDecorator/11.x, https://api.drupal.org/api/drupal/core%21modules%21block%21block.api.php/function/hook_block_alter/11.x, https://www.drush.org/latest/generators/
 
 ## practice-attach-frontend-assets-through-libraries
@@ -328,62 +265,35 @@ Total nodes: 150
 - **title:** Attach frontend assets through libraries
 - **path:** drupal/presentation/frontend-theme/practice-attach-frontend-assets-through-libraries.md
 - **tags:** frontend, assets, libraries, drupal
-- **relates_to:** map-ajax-command-reference-surface, practice-use-drupal-ajax-for-dynamic-interactions, map-advanced-drupal-service-patterns
+- **relates_to:** map-ajax-command-reference-surface, practice-use-drupal-ajax-form-patterns, map-advanced-drupal-service-patterns
 - **derived_from:** https://www.drupal.org/docs/develop/creating-modules/adding-assets-css-js-to-a-drupal-module-via-librariesyml, https://api.drupal.org/api/drupal/core%21core.libraries.yml/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Asset%21LibraryDiscoveryParser.php/class/LibraryDiscoveryParser/11.x
 
 ## practice-avoid-common-security-vulnerabilities
 
 - **kind:** practice
 - **title:** Avoid common security vulnerability patterns
-- **path:** drupal/security/input-output/practice-avoid-common-security-vulnerabilities.md
+- **path:** drupal/security/input-output/output-queries/practice-avoid-common-security-vulnerabilities.md
 - **tags:** security, vulnerabilities, drupal
 - **relates_to:** map-drupal-security-patterns-by-context, practice-handle-files-securely, practice-keep-secrets-out-of-code-and-config
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/security-api, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Access%21CsrfTokenGenerator.php/class/CsrfTokenGenerator/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Url.php/class/Url/11.x
-
-## practice-batch-load-entities-after-querying-ids
-
-- **kind:** practice
-- **title:** Batch-load entities after querying IDs
-- **path:** drupal/content-model/entities-fields/practice-batch-load-entities-after-querying-ids.md
-- **tags:** drupal, entities, performance
-- **relates_to:** map-drupal-entity-form-bases, map-typed-entity-wrapper-structure, practice-align-content-entity-keys-with-base-fields
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityStorageInterface.php/interface/EntityStorageInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21Query%21QueryInterface.php/interface/QueryInterface/11.x
-
-## practice-build-configurable-and-context-aware-plugins-with-cache-contexts
-
-- **kind:** practice
-- **title:** Build configurable and context-aware plugins with cache contexts
-- **path:** drupal/data-cache/cache-render/practice-build-configurable-and-context-aware-plugins-with-cache-contexts.md
-- **tags:** drupal, plugins, configuration, cache
-- **relates_to:** practice-set-cache-metadata-on-block-plugin-builds, map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Plugin%21ContextAwarePluginInterface.php/interface/ContextAwarePluginInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Plugin%21ContextAwarePluginTrait.php/trait/ContextAwarePluginTrait/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Block%21BlockPluginInterface.php/interface/BlockPluginInterface/11.x
 
 ## practice-build-render-arrays-with-cache-metadata
 
 - **kind:** practice
 - **title:** Build render arrays with cache metadata
-- **path:** drupal/data-cache/cache-render/practice-build-render-arrays-with-cache-metadata.md
+- **path:** drupal/data-cache/cache-render/cache-metadata/practice-build-render-arrays-with-cache-metadata.md
 - **tags:** drupal, render, cache
-- **relates_to:** practice-use-cacheable-dependencies-for-render-cache-metadata, practice-vary-render-cache-with-cache-contexts, map-non-form-render-element-types
-- **derived_from:** https://www.drupal.org/docs/drupal-apis/render-api/render-arrays, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheableMetadata.php/class/CacheableMetadata/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Render%21Element%21RenderCallbackInterface.php/interface/RenderCallbackInterface/11.x
+- **relates_to:** practice-use-cacheable-dependencies-for-render-cache-metadata, map-non-form-render-element-types
+- **derived_from:** https://www.drupal.org/docs/drupal-apis/render-api/render-arrays, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheableMetadata.php/class/CacheableMetadata/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Render%21Element%21RenderCallbackInterface.php/interface/RenderCallbackInterface/11.x, https://www.drupal.org/docs/drupal-apis/cache-api/cache-contexts, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21Context%21CacheContextsManager.php/class/CacheContextsManager/11.x
 
 ## practice-cache-computed-service-data-with-cachebackendinterface
 
 - **kind:** practice
 - **title:** Cache computed service data with CacheBackendInterface
-- **path:** drupal/data-cache/cache-render/practice-cache-computed-service-data-with-cachebackendinterface.md
+- **path:** drupal/data-cache/cache-render/cache-metadata/practice-cache-computed-service-data-with-cachebackendinterface.md
 - **tags:** drupal, services, cache
-- **relates_to:** map-advanced-drupal-service-patterns, map-drupal-service-definitions-and-common-services, map-symfony-events-and-custom-events
+- **relates_to:** map-advanced-drupal-service-patterns, map-drupal-service-definitions-and-common-services, practice-use-event-subscribers-for-events-not-entity-operations
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/cache-api, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheBackendInterface.php/interface/CacheBackendInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheTagsInvalidatorInterface.php/interface/CacheTagsInvalidatorInterface/11.x
-
-## practice-call-access-check-on-entity-queries
-
-- **kind:** practice
-- **title:** Call accessCheck on entity queries
-- **path:** drupal/security/access/practice-call-access-check-on-entity-queries.md
-- **tags:** drupal, entities, queries, access
-- **relates_to:** practice-include-cache-metadata-in-entity-access-handlers, practice-prefer-entity-query-for-entity-retrieval, map-drupal-entity-form-bases
-- **derived_from:** https://www.drupal.org/node/3201242, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21Query%21QueryInterface.php/function/QueryInterface%3A%3AaccessCheck/11.x
 
 ## practice-choose-entity-lifecycle-hooks-by-save-phase
 
@@ -400,7 +310,7 @@ Total nodes: 150
 - **title:** Clean up TempStore data after workflows
 - **path:** drupal/data-cache/storage-config/practice-clean-up-tempstore-data-after-workflows.md
 - **tags:** tempstore, forms, storage
-- **relates_to:** map-private-and-shared-tempstore-roles, map-data-storage-api-purposes, map-drupal-entity-form-bases
+- **relates_to:** map-private-and-shared-tempstore-roles, practice-keep-runtime-storage-out-of-config-export, map-drupal-entity-form-bases
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21TempStore%21PrivateTempStore.php/class/PrivateTempStore/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21TempStore%21SharedTempStore.php/class/SharedTempStore/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21KeyValueStore%21KeyValueExpirableFactoryInterface.php/interface/KeyValueExpirableFactoryInterface/11.x
 
 ## practice-computed-fields-are-computed-on-access
@@ -425,7 +335,7 @@ Total nodes: 150
 
 - **kind:** practice
 - **title:** Use tagged breadcrumb builders for route-specific breadcrumb trails
-- **path:** drupal/data-cache/cache-render/practice-custom-breadcrumb-builders.md
+- **path:** drupal/data-cache/cache-render/rendering/practice-custom-breadcrumb-builders.md
 - **tags:** drupal, routing, breadcrumbs, cache
 - **relates_to:** practice-parameter-converters-and-breadcrumb-priority, practice-route-access-requirements-and-cacheability, map-drupal-menu-navigation-yaml-files
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Breadcrumb%21BreadcrumbBuilderInterface.php/interface/BreadcrumbBuilderInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Breadcrumb%21BreadcrumbManager.php/class/BreadcrumbManager/11.x, https://api.drupal.org/api/drupal/core%21modules%21system%21src%21PathBasedBreadcrumbBuilder.php/class/PathBasedBreadcrumbBuilder/11.x
@@ -445,7 +355,7 @@ Total nodes: 150
 - **title:** Declare and compose Drupal permissions explicitly
 - **path:** drupal/security/access/practice-declare-and-compose-drupal-permissions-explicitly.md
 - **tags:** drupal, permissions, access
-- **relates_to:** practice-call-access-check-on-entity-queries, practice-include-cache-metadata-in-entity-access-handlers, practice-prefer-specific-form-and-neutral-access-hooks
+- **relates_to:** practice-route-access-requirements-and-cacheability, practice-prefer-entity-query-for-entity-retrieval, practice-return-cacheable-access-results
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/routing-system/structure-of-routes, https://api.drupal.org/api/drupal/core%21modules%21user%21src%21PermissionHandler.php/class/PermissionHandler/11.x, https://api.drupal.org/api/drupal/core%21core.api.php/group/user_api/11.x
 
 ## practice-declare-dependencies-in-composer-and-info-yml
@@ -470,10 +380,10 @@ Total nodes: 150
 
 - **kind:** practice
 - **title:** Define and replace custom tokens with bubbleable metadata
-- **path:** drupal/data-cache/cache-render/practice-define-and-replace-custom-tokens-with-bubbleable-metadata.md
+- **path:** drupal/data-cache/cache-render/rendering/practice-define-and-replace-custom-tokens-with-bubbleable-metadata.md
 - **tags:** drupal, tokens, cache
-- **relates_to:** practice-token-replacements-must-carry-cache-metadata, practice-account-for-layout-builder-overrides, practice-build-configurable-and-context-aware-plugins-with-cache-contexts
-- **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/token-api/token-api-hooks, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Utility%21Token.php/class/Token/11.x
+- **relates_to:** practice-account-for-layout-builder-overrides, practice-set-cache-metadata-on-block-plugin-builds
+- **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/token-api/token-api-hooks, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Utility%21Token.php/class/Token/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Utility%21Token.php/function/Token%3A%3Areplace/11.x
 
 ## practice-define-config-entity-export-and-prefix-explicitly
 
@@ -490,8 +400,8 @@ Total nodes: 150
 - **title:** Define Drush commands with attributes and autowiring
 - **path:** drupal/tooling/practice-define-drush-commands-with-attributes-and-autowiring.md
 - **tags:** drupal, drush, commands
-- **relates_to:** map-drupal-migrate-api-reference, practice-handle-drush-command-io-and-failures-explicitly, practice-use-autowired-attribute-drush-commands
-- **derived_from:** https://www.drush.org/14.x/commands/, https://www.drush.org/14.x/dependency-injection/, https://www.drush.org/14.x/output-formats-filters/
+- **relates_to:** map-drupal-migrate-api-reference, practice-handle-drush-command-io-and-failures-explicitly, map-advanced-drupal-service-patterns, practice-review-and-finish-generated-drupal-code
+- **derived_from:** https://www.drush.org/14.x/commands/, https://www.drush.org/14.x/dependency-injection/, https://www.drush.org/14.x/output-formats-filters/, https://www.drush.org/14.x/generators/
 
 ## practice-define-layout-plugins-by-complexity
 
@@ -499,17 +409,8 @@ Total nodes: 150
 - **title:** Define layout plugins by complexity
 - **path:** drupal/content-model/layout-paragraphs/practice-define-layout-plugins-by-complexity.md
 - **tags:** drupal, layout, render
-- **relates_to:** map-layout-builder-companion-modules, map-layout-builder-page-assembly, map-non-form-render-element-types
+- **relates_to:** map-layout-builder-page-assembly, map-non-form-render-element-types
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/layout-api/how-to-register-layouts, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Layout%21Attribute%21Layout.php/class/Layout/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Layout%21LayoutDefault.php/class/LayoutDefault/11.x
-
-## practice-define-schema-for-drupal-configuration
-
-- **kind:** practice
-- **title:** Define schema for Drupal configuration
-- **path:** drupal/data-cache/storage-config/practice-define-schema-for-drupal-configuration.md
-- **tags:** drupal, config, forms
-- **relates_to:** practice-prefer-config-target-for-settings-forms, map-drupal-entity-form-bases, map-drupal-form-building-patterns
-- **derived_from:** https://www.drupal.org/docs/drupal-apis/configuration-api/configuration-schemametadata, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21ConfigFormBase.php/class/ConfigFormBase/11.x
 
 ## practice-develop-contrib-modules-with-ddev-drupal-contrib
 
@@ -519,15 +420,6 @@ Total nodes: 150
 - **tags:** contrib, ddev, testing
 - **relates_to:** practice-use-the-drupalorg-gitlab-ci-templates, practice-scope-tests-to-the-module, practice-declare-dependencies-in-composer-and-info-yml
 - **derived_from:** https://github.com/ddev/ddev-drupal-contrib
-
-## practice-do-not-write-directly-to-state-key-value-collection
-
-- **kind:** practice
-- **title:** Do not write directly to the state key-value collection
-- **path:** drupal/data-cache/storage-config/practice-do-not-write-directly-to-state-key-value-collection.md
-- **tags:** state, keyvalue, storage
-- **relates_to:** map-data-storage-api-purposes, practice-keep-runtime-storage-out-of-config-export, map-media-library-state-vocabulary
-- **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/state-api/state-api-overview, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21State%21State.php/class/State/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21KeyValueStore%21KeyValueFactoryInterface.php/interface/KeyValueFactoryInterface/11.x
 
 ## practice-drupal-field-group-formatters-use-annotations
 
@@ -589,14 +481,14 @@ Total nodes: 150
 - **title:** Extend Layout Builder With Storage Plugins, Filters, And Events
 - **path:** drupal/data-cache/storage-config/practice-extend-layout-builder-with-storage-hooks-events.md
 - **tags:** drupal, layout, plugins
-- **relates_to:** map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow, map-layout-builder-companion-modules
+- **relates_to:** map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow, map-layout-builder-page-assembly
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/layout-api, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21SectionStorageInterface.php/interface/SectionStorageInterface/11.x, https://api.drupal.org/api/drupal/core%21modules%21layout_builder%21src%21Event%21LayoutBuilderEvents.php/class/LayoutBuilderEvents/11.x
 
 ## practice-field-formatters-return-render-arrays
 
 - **kind:** practice
 - **title:** Build field formatters as render-array producers
-- **path:** drupal/data-cache/cache-render/practice-field-formatters-return-render-arrays.md
+- **path:** drupal/data-cache/cache-render/rendering/practice-field-formatters-return-render-arrays.md
 - **tags:** drupal, fields, formatters
 - **relates_to:** practice-computed-fields-are-computed-on-access, practice-field-types-define-storage-and-typed-data, practice-field-widgets-build-form-elements
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/entity-api/fieldtypes-fieldwidgets-and-fieldformatters, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Field%21FormatterBase.php/class/FormatterBase/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Field%21FormatterInterface.php/function/FormatterInterface%3A%3AviewElements/11.x
@@ -631,11 +523,11 @@ Total nodes: 150
 ## practice-guard-jsonrpc-entity-crud-access
 
 - **kind:** practice
-- **title:** Guard JSON-RPC entity CRUD access
+- **title:** Guard and validate JSON-RPC methods
 - **path:** drupal/apis/practice-guard-jsonrpc-entity-crud-access.md
 - **tags:** http, jsonrpc, crud, access
-- **relates_to:** map-jsonrpc-method-plugins, practice-test-jsonrpc-through-handler-and-http, practice-use-jsonapi-for-entity-crud
-- **derived_from:** https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/Attribute/JsonRpcMethod.php, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityInterface.php/function/EntityInterface%3A%3Aaccess/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21Query%21QueryInterface.php/function/QueryInterface%3A%3AaccessCheck/11.x
+- **relates_to:** practice-use-jsonrpc-for-business-logic, practice-test-jsonrpc-through-handler-and-http, practice-use-jsonapi-for-entity-crud
+- **derived_from:** https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/Attribute/JsonRpcMethod.php, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityInterface.php/function/EntityInterface%3A%3Aaccess/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21Query%21QueryInterface.php/function/QueryInterface%3A%3AaccessCheck/11.x, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/Exception/JsonRpcException.php, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/JsonRpcObject/Error.php, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/JsonRpcObject/ParameterBag.php
 
 ## practice-handle-drush-command-io-and-failures-explicitly
 
@@ -643,14 +535,14 @@ Total nodes: 150
 - **title:** Handle Drush command IO and failures explicitly
 - **path:** drupal/tooling/practice-handle-drush-command-io-and-failures-explicitly.md
 - **tags:** drush, commands, cli
-- **relates_to:** practice-define-drush-commands-with-attributes-and-autowiring, practice-use-autowired-attribute-drush-commands, map-developer-tools-drush-docs-map
+- **relates_to:** practice-define-drush-commands-with-attributes-and-autowiring
 - **derived_from:** https://www.drush.org/14.x/commands/, https://www.drush.org/14.x/output-formats-filters/, https://github.com/drush-ops/drush/blob/14.x/includes/batch.inc
 
 ## practice-handle-files-securely
 
 - **kind:** practice
 - **title:** Handle uploads and private files securely
-- **path:** drupal/security/input-output/practice-handle-files-securely.md
+- **path:** drupal/security/input-output/input-files/practice-handle-files-securely.md
 - **tags:** security, files, uploads, drupal
 - **relates_to:** map-drupal-security-patterns-by-context, practice-avoid-common-security-vulnerabilities, practice-keep-secrets-out-of-code-and-config
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/file-api, https://api.drupal.org/api/drupal/core%21modules%21system%21system.api.php/function/hook_file_download/11.x, https://api.drupal.org/api/drupal/core%21modules%21system%21src%21FileDownloadController.php/class/FileDownloadController/11.x
@@ -672,15 +564,6 @@ Total nodes: 150
 - **tags:** search, drupal, gotcha
 - **relates_to:** map-search-api-concepts-and-extension-points, map-advanced-drupal-service-patterns, map-ajax-command-reference-surface
 - **derived_from:** https://www.drupal.org/project/search_api, https://www.drupal.org/docs/8/modules/search-api/developer-documentation/create-custom-fields-using-a-custom-processor
-
-## practice-include-cache-metadata-in-entity-access-handlers
-
-- **kind:** practice
-- **title:** Include cache metadata in entity access handlers
-- **path:** drupal/security/access/practice-include-cache-metadata-in-entity-access-handlers.md
-- **tags:** drupal, entities, access, cache
-- **relates_to:** practice-call-access-check-on-entity-queries, practice-return-cacheable-access-results, practice-route-access-requirements-and-cacheability
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityAccessControlHandler.php/class/EntityAccessControlHandler/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Access%21AccessResult.php/class/AccessResult/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheableDependencyInterface.php/interface/CacheableDependencyInterface/11.x
 
 ## practice-inject-services-into-plugins-with-container-factory
 
@@ -713,19 +596,10 @@ Total nodes: 150
 
 - **kind:** practice
 - **title:** Keep debugging code out of commits
-- **path:** drupal/quality/practice-keep-debugging-code-out-of-commits.md
+- **path:** drupal/quality/code-review-debugging/practice-keep-debugging-code-out-of-commits.md
 - **tags:** debugging, workflow, ddev
-- **relates_to:** map-processing-workflow-moderation-map, practice-alter-and-debug-plugin-definitions-through-managers, practice-processing-content-moderation-workflow-guidance
+- **relates_to:** practice-processing-content-moderation-workflow-guidance, practice-alter-and-debug-plugin-definitions-through-managers
 - **derived_from:** https://www.drupal.org/project/devel, https://www.drupal.org/project/webprofiler, https://ddev.readthedocs.io/en/stable/users/debugging-profiling/step-debugging/
-
-## practice-keep-install-hooks-for-install-time-work
-
-- **kind:** practice
-- **title:** Keep install hooks for install-time work
-- **path:** drupal/tooling/practice-keep-install-hooks-for-install-time-work.md
-- **tags:** drupal, install, modules
-- **relates_to:** map-layout-builder-companion-modules, map-advanced-drupal-service-patterns, map-ajax-command-reference-surface
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_install/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21database.api.php/function/hook_schema/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_requirements/11.x
 
 ## practice-keep-paragraphs-depth-and-revisions-under-control
 
@@ -733,17 +607,17 @@ Total nodes: 150
 - **title:** Keep Paragraphs Depth And Revisions Under Control
 - **path:** drupal/content-model/layout-paragraphs/practice-keep-paragraphs-depth-and-revisions-under-control.md
 - **tags:** drupal, paragraphs, performance, site-architecture
-- **relates_to:** map-paragraphs-advanced-layout-library-performance, map-paragraphs-structured-content-composition, practice-batch-load-entities-after-querying-ids
+- **relates_to:** map-paragraphs-advanced-layout-library-performance, practice-prefer-entity-query-for-entity-retrieval
 - **derived_from:** https://www.drupal.org/project/paragraphs, https://www.drupal.org/project/entity_reference_revisions, https://www.drupal.org/project/layout_paragraphs
 
 ## practice-keep-runtime-storage-out-of-config-export
 
 - **kind:** practice
-- **title:** Keep runtime storage out of config export
+- **title:** Choose the storage API by data lifetime; keep runtime data out of config
 - **path:** drupal/data-cache/storage-config/practice-keep-runtime-storage-out-of-config-export.md
 - **tags:** state, config, storage
-- **relates_to:** map-data-storage-api-purposes, practice-do-not-write-directly-to-state-key-value-collection, map-media-library-state-vocabulary
-- **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/state-api/state-api-overview, https://www.drupal.org/docs/drupal-apis/configuration-api/configuration-api-overview
+- **relates_to:** map-media-library-three-component-architecture, practice-account-for-layout-builder-overrides
+- **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/state-api/state-api-overview, https://www.drupal.org/docs/drupal-apis/configuration-api/configuration-api-overview, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21State%21State.php/class/State/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21KeyValueStore%21KeyValueFactoryInterface.php/interface/KeyValueFactoryInterface/11.x, https://www.drupal.org/docs/drupal-apis/cache-api, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21TempStore%21PrivateTempStore.php/class/PrivateTempStore/11.x
 
 ## practice-keep-secrets-out-of-code-and-config
 
@@ -754,14 +628,23 @@ Total nodes: 150
 - **relates_to:** map-drupal-security-patterns-by-context, practice-avoid-common-security-vulnerabilities, practice-define-config-entity-export-and-prefix-explicitly
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/configuration-api/configuration-api-overview, https://www.drupal.org/docs/develop/drupal-apis/state-api, https://www.drupal.org/project/key, https://www.drupal.org/project/vault
 
-## practice-match-queue-worker-id-to-queue-name
+## practice-keep-vulnerability-details-out-of-git-history
 
 - **kind:** practice
-- **title:** Match queue worker ID to queue name
-- **path:** drupal/processing/queues-cron/practice-match-queue-worker-id-to-queue-name.md
-- **tags:** drupal, plugins, queue
-- **relates_to:** map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow, practice-alter-and-debug-plugin-definitions-through-managers
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Queue%21Attribute%21QueueWorker.php/class/QueueWorker/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Queue%21QueueWorkerManager.php/class/QueueWorkerManager/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cron.php/class/Cron/11.x
+- **title:** Keep vulnerability details out of git history
+- **path:** drupal/security/input-output/oauth-policy/practice-keep-vulnerability-details-out-of-git-history.md
+- **tags:** security, git, disclosure
+- **relates_to:** practice-write-security-tests-as-coverage-tests-not-exploits, practice-ship-security-fixes-as-discreet-public-prs
+- **derived_from:** 9225e8a5-9053-49e2-b0c4-4605695bb8e4:practice:1
+
+## practice-leave-flood-control-and-rate-limiting-to-the-rate-limits-module
+
+- **kind:** practice
+- **title:** Leave flood control and rate limiting to the rate_limits module
+- **path:** drupal/security/input-output/oauth-policy/practice-leave-flood-control-and-rate-limiting-to-the-rate-limits-module.md
+- **tags:** security, rate-limiting, scope
+- **relates_to:** practice-treat-anonymous-client-registration-and-token-bypass-permissions-as-design, practice-no-install-default-or-configuration-combination-may-expose-a-critical-flaw
+- **derived_from:** 9225e8a5-9053-49e2-b0c4-4605695bb8e4:practice:0
 
 ## practice-modal-dialog-route-links
 
@@ -772,19 +655,19 @@ Total nodes: 150
 - **relates_to:** map-ajax-command-reference-surface, map-drupal-menu-navigation-yaml-files, map-drupal-route-definition-structure
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Ajax%21OpenModalDialogCommand.php/class/OpenModalDialogCommand/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Ajax%21OpenDialogCommand.php/class/OpenDialogCommand/11.x, https://www.drupal.org/node/3440844
 
-## practice-only-procedural-hooks-for-container-unavailable-cases
+## practice-no-install-default-or-configuration-combination-may-expose-a-critical-flaw
 
 - **kind:** practice
-- **title:** Reserve procedural hooks for required cases
-- **path:** drupal/architecture/hooks-events/practice-only-procedural-hooks-for-container-unavailable-cases.md
-- **tags:** drupal, hooks, compatibility
-- **relates_to:** practice-choose-entity-lifecycle-hooks-by-save-phase, practice-prefer-oop-hooks-in-src-hook, practice-use-event-subscribers-for-events-not-entity-operations
-- **derived_from:** https://api.drupal.org/api/drupal/core%21core.api.php/group/hooks/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Hook%21Attribute%21Hook.php/class/Hook/11.x, https://www.drupal.org/node/3549685, https://www.drupal.org/node/3492429, https://www.drupal.org/node/3551652
+- **title:** No install default or configuration combination may expose a critical flaw
+- **path:** drupal/security/input-output/oauth-policy/practice-no-install-default-or-configuration-combination-may-expose-a-critical-flaw.md
+- **tags:** security, configuration, defaults
+- **relates_to:** practice-treat-anonymous-client-registration-and-token-bypass-permissions-as-design, practice-leave-flood-control-and-rate-limiting-to-the-rate-limits-module
+- **derived_from:** 9225e8a5-9053-49e2-b0c4-4605695bb8e4:practice:4
 
 ## practice-parameter-converters-and-breadcrumb-priority
 
 - **kind:** practice
-- **title:** Register parameter converters and breadcrumb builders with explicit tags
+- **title:** Register parameter converters with explicit tags
 - **path:** drupal/presentation/routing-navigation/practice-parameter-converters-and-breadcrumb-priority.md
 - **tags:** drupal, routing, parameters, breadcrumbs
 - **relates_to:** practice-custom-breadcrumb-builders, map-drupal-menu-navigation-yaml-files, map-drupal-route-definition-structure
@@ -803,7 +686,7 @@ Total nodes: 150
 
 - **kind:** practice
 - **title:** Place custom validation constraints by convention
-- **path:** drupal/security/input-output/practice-place-custom-validation-constraints-by-convention.md
+- **path:** drupal/security/input-output/input-files/practice-place-custom-validation-constraints-by-convention.md
 - **tags:** drupal, entities, validation
 - **relates_to:** map-drupal-entity-form-bases, map-typed-entity-wrapper-structure, practice-align-content-entity-keys-with-base-fields
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Validation%21Plugin%21Validation%21Constraint%21Constraint.php/class/Constraint/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Validation%21Plugin%21Validation%21Constraint%21UniqueField.php/class/UniqueField/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityInterface.php/function/EntityInterface%3A%3Avalidate/11.x
@@ -814,17 +697,17 @@ Total nodes: 150
 - **title:** Prefer #config_target for settings forms
 - **path:** drupal/data-cache/storage-config/practice-prefer-config-target-for-settings-forms.md
 - **tags:** forms, config, drupal
-- **relates_to:** practice-define-schema-for-drupal-configuration, map-drupal-entity-form-bases, map-drupal-form-building-patterns
+- **relates_to:** practice-ship-environment-neutral-default-config-with-schema, map-drupal-entity-form-bases, map-drupal-form-building-patterns
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21ConfigFormBase.php/class/ConfigFormBase/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21ConfigTarget.php/class/ConfigTarget/11.x
 
 ## practice-prefer-entity-query-for-entity-retrieval
 
 - **kind:** practice
-- **title:** Prefer Entity Query for entity retrieval
+- **title:** Query entity IDs with explicit access checks, then batch-load
 - **path:** drupal/content-model/entities-fields/practice-prefer-entity-query-for-entity-retrieval.md
 - **tags:** drupal, entities, queries
-- **relates_to:** practice-call-access-check-on-entity-queries, map-drupal-entity-form-bases, map-typed-entity-wrapper-structure
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21Query%21QueryInterface.php/interface/QueryInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityStorageInterface.php/interface/EntityStorageInterface/11.x
+- **relates_to:** map-drupal-entity-form-bases, map-typed-entity-wrapper-structure, practice-align-content-entity-keys-with-base-fields, practice-return-cacheable-access-results
+- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21Query%21QueryInterface.php/interface/QueryInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityStorageInterface.php/interface/EntityStorageInterface/11.x, https://www.drupal.org/node/3201242, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21Query%21QueryInterface.php/function/QueryInterface%3A%3AaccessCheck/11.x
 
 ## practice-prefer-final-classes-and-promoted-readonly-dependencies
 
@@ -841,17 +724,8 @@ Total nodes: 150
 - **title:** Use OOP hooks in src/Hook
 - **path:** drupal/architecture/hooks-events/practice-prefer-oop-hooks-in-src-hook.md
 - **tags:** drupal, hooks, oop
-- **relates_to:** practice-choose-entity-lifecycle-hooks-by-save-phase, practice-only-procedural-hooks-for-container-unavailable-cases, practice-use-event-subscribers-for-events-not-entity-operations
-- **derived_from:** https://www.drupal.org/node/3442349, https://api.drupal.org/api/drupal/core%21core.api.php/group/hooks/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Hook%21Attribute%21Hook.php/class/Hook/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Hook%21Attribute%21LegacyHook.php/class/LegacyHook/11.x, https://www.drupal.org/node/3551652
-
-## practice-prefer-specific-form-and-neutral-access-hooks
-
-- **kind:** practice
-- **title:** Target forms specifically and keep access neutral by default
-- **path:** drupal/security/access/practice-prefer-specific-form-and-neutral-access-hooks.md
-- **tags:** drupal, forms, access
-- **relates_to:** map-drupal-entity-form-bases, map-drupal-form-building-patterns, practice-call-access-check-on-entity-queries
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21form.api.php/function/hook_form_FORM_ID_alter/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21form.api.php/function/hook_form_BASE_FORM_ID_alter/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21entity.api.php/function/hook_entity_access/11.x
+- **relates_to:** practice-choose-entity-lifecycle-hooks-by-save-phase, practice-use-event-subscribers-for-events-not-entity-operations, practice-define-drush-commands-with-attributes-and-autowiring, practice-account-for-layout-builder-overrides, practice-account-for-render-cache-max-age-gotchas
+- **derived_from:** https://www.drupal.org/node/3442349, https://api.drupal.org/api/drupal/core%21core.api.php/group/hooks/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Hook%21Attribute%21Hook.php/class/Hook/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Hook%21Attribute%21LegacyHook.php/class/LegacyHook/11.x, https://www.drupal.org/node/3551652, https://www.drupal.org/node/3549685, https://www.drupal.org/node/3492429, https://www.drupal.org/docs/drupal-apis/update-api
 
 ## practice-prevent-sql-injection-with-safe-query-apis
 
@@ -859,14 +733,14 @@ Total nodes: 150
 - **title:** Prevent SQL injection with safe query APIs
 - **path:** drupal/security/data-secrets/practice-prevent-sql-injection-with-safe-query-apis.md
 - **tags:** security, sql, database, drupal
-- **relates_to:** practice-secure-custom-table-queries, map-drupal-security-patterns-by-context, practice-avoid-common-security-vulnerabilities
+- **relates_to:** map-drupal-security-patterns-by-context, practice-avoid-common-security-vulnerabilities
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/database-api/dynamic-queries, https://www.drupal.org/docs/drupal-apis/database-api/static-queries, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21Connection.php/function/Connection%3A%3AescapeLike/11.x
 
 ## practice-prevent-xss-with-context-aware-output
 
 - **kind:** practice
 - **title:** Prevent XSS with context-aware output
-- **path:** drupal/security/input-output/practice-prevent-xss-with-context-aware-output.md
+- **path:** drupal/security/input-output/output-queries/practice-prevent-xss-with-context-aware-output.md
 - **tags:** security, xss, rendering, drupal
 - **relates_to:** map-drupal-security-patterns-by-context, practice-avoid-common-security-vulnerabilities, practice-handle-files-securely
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/render-api/render-arrays, https://www.drupal.org/docs/theming-drupal/twig-in-drupal, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Component%21Utility%21Xss.php/class/Xss/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Component%21Utility%21UrlHelper.php/class/UrlHelper/11.x
@@ -886,35 +760,17 @@ Total nodes: 150
 - **title:** Treat moderation_state as the source of truth for moderated content
 - **path:** drupal/processing/workflows/practice-processing-content-moderation-workflow-guidance.md
 - **tags:** drupal, moderation, workflow
-- **relates_to:** map-processing-workflow-moderation-map, map-advanced-drupal-service-patterns, map-ajax-command-reference-surface
-- **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21ModerationInformationInterface.php/interface/ModerationInformationInterface/11.x, https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21StateTransitionValidationInterface.php/interface/StateTransitionValidationInterface/11.x, https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21Permissions.php/class/Permissions/11.x
-
-## practice-processing-cron-advanced-safety
-
-- **kind:** practice
-- **title:** Use locks, resumable state, and success-only timestamps for advanced cron work
-- **path:** drupal/processing/queues-cron/practice-processing-cron-advanced-safety.md
-- **tags:** drupal, cron, locks, state
-- **relates_to:** map-media-library-state-vocabulary, practice-processing-cron-basic-patterns, map-advanced-drupal-service-patterns
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Lock%21LockBackendInterface.php/interface/LockBackendInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21State%21StateInterface.php/interface/StateInterface/11.x, https://www.drupal.org/project/ultimate_cron
+- **relates_to:** map-advanced-drupal-service-patterns, map-ajax-command-reference-surface, practice-account-for-layout-builder-overrides, practice-align-content-entity-keys-with-base-fields
+- **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21ModerationInformationInterface.php/interface/ModerationInformationInterface/11.x, https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21StateTransitionValidationInterface.php/interface/StateTransitionValidationInterface/11.x, https://api.drupal.org/api/drupal/core%21modules%21content_moderation%21src%21Permissions.php/class/Permissions/11.x, https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Attribute%21WorkflowType.php/class/WorkflowType/11.x, https://api.drupal.org/api/drupal/core%21modules%21workflows%21src%21Plugin%21WorkflowTypeBase.php/class/WorkflowTypeBase/11.x
 
 ## practice-processing-cron-basic-patterns
 
 - **kind:** practice
-- **title:** Keep cron hooks bounded and state-gated
+- **title:** Keep cron bounded, state-gated, and safe to retry
 - **path:** drupal/processing/queues-cron/practice-processing-cron-basic-patterns.md
 - **tags:** drupal, cron, queue
-- **relates_to:** practice-match-queue-worker-id-to-queue-name, practice-processing-cron-advanced-safety, practice-processing-queue-api-operations
-- **derived_from:** https://api.drupal.org/api/drupal/core%21core.api.php/function/hook_cron/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Hook%21Attribute%21Hook.php/class/Hook/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cron.php/class/Cron/11.x
-
-## practice-processing-queue-api-operations
-
-- **kind:** practice
-- **title:** Delete queue items only after successful processing
-- **path:** drupal/processing/queues-cron/practice-processing-queue-api-operations.md
-- **tags:** drupal, queue, api
-- **relates_to:** map-search-api-concepts-and-extension-points, practice-match-queue-worker-id-to-queue-name, practice-processing-cron-basic-patterns
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Queue%21QueueFactory.php/class/QueueFactory/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Queue%21QueueInterface.php/interface/QueueInterface/11.x
+- **relates_to:** practice-processing-queueworker-plugin-pattern, practice-processing-queue-error-handling-idempotency, map-media-library-three-component-architecture, map-advanced-drupal-service-patterns
+- **derived_from:** https://api.drupal.org/api/drupal/core%21core.api.php/function/hook_cron/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Hook%21Attribute%21Hook.php/class/Hook/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cron.php/class/Cron/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Lock%21LockBackendInterface.php/interface/LockBackendInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21State%21StateInterface.php/interface/StateInterface/11.x, https://www.drupal.org/project/ultimate_cron
 
 ## practice-processing-queue-error-handling-idempotency
 
@@ -922,23 +778,23 @@ Total nodes: 150
 - **title:** Design reliable queue processing for at-least-once delivery
 - **path:** drupal/processing/queues-cron/practice-processing-queue-error-handling-idempotency.md
 - **tags:** drupal, queue, reliability
-- **relates_to:** practice-match-queue-worker-id-to-queue-name, practice-processing-cron-basic-patterns, practice-processing-queue-api-operations
+- **relates_to:** practice-processing-queueworker-plugin-pattern, practice-processing-cron-basic-patterns, map-search-api-concepts-and-extension-points
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Queue%21QueueInterface.php/interface/QueueInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Queue%21QueueFactory.php/class/QueueFactory/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cron.php/class/Cron/11.x
 
 ## practice-processing-queueworker-plugin-pattern
 
 - **kind:** practice
-- **title:** Use QueueWorker plugins for background processing and typed retry behavior
+- **title:** Use QueueWorker plugins with matching IDs and typed retry behavior
 - **path:** drupal/processing/queues-cron/practice-processing-queueworker-plugin-pattern.md
 - **tags:** drupal, queue, worker
-- **relates_to:** practice-match-queue-worker-id-to-queue-name, practice-processing-cron-basic-patterns, practice-processing-queue-api-operations
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Queue%21Attribute%21QueueWorker.php/class/QueueWorker/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cron.php/class/Cron/11.x
+- **relates_to:** practice-processing-cron-basic-patterns, practice-processing-queue-error-handling-idempotency, map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow, practice-alter-and-debug-plugin-definitions-through-managers
+- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Queue%21Attribute%21QueueWorker.php/class/QueueWorker/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cron.php/class/Cron/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Queue%21QueueWorkerManager.php/class/QueueWorkerManager/11.x
 
 ## practice-quality-budget-test-assertions
 
 - **kind:** practice
 - **title:** Make every test assertion pay for itself
-- **path:** drupal/quality/practice-quality-budget-test-assertions.md
+- **path:** drupal/quality/testing/practice-quality-budget-test-assertions.md
 - **tags:** quality, testing, drupal, phpunit
 - **relates_to:** practice-quality-prefer-drupal-integration-tests, practice-quality-one-test-class-one-method-per-tier
 - **derived_from:** https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal
@@ -947,46 +803,28 @@ Total nodes: 150
 
 - **kind:** practice
 - **title:** Use Drupal PHPCS and PHPStan for module quality
-- **path:** drupal/quality/practice-quality-drupal-coding-standards.md
+- **path:** drupal/quality/code-review-debugging/practice-quality-drupal-coding-standards.md
 - **tags:** quality, drupal, phpcs, phpstan
-- **relates_to:** practice-quality-prefer-drupal-integration-tests, practice-quality-drupal-functional-browser-tests, practice-quality-drupal-unit-kernel-tests
+- **relates_to:** practice-quality-prefer-drupal-integration-tests
 - **derived_from:** https://www.drupal.org/docs/develop/standards, https://www.drupal.org/project/coder, https://github.com/mglaman/phpstan-drupal, https://github.com/ddev/ddev-drupal-contrib, https://project.pages.drupalcode.org/gitlab_templates/jobs/
-
-## practice-quality-drupal-functional-browser-tests
-
-- **kind:** practice
-- **title:** Use Drupal Functional tests as the default test tier
-- **path:** drupal/quality/practice-quality-drupal-functional-browser-tests.md
-- **tags:** quality, testing, drupal, functional
-- **relates_to:** practice-quality-budget-test-assertions, practice-quality-one-test-class-one-method-per-tier, practice-quality-prefer-drupal-integration-tests, practice-quality-drupal-unit-kernel-tests, practice-quality-drupal-coding-standards
-- **derived_from:** https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal/functional-tests, https://api.drupal.org/api/drupal/core%21tests%21Drupal%21Tests%21BrowserTestBase.php/class/BrowserTestBase/11.x, https://api.drupal.org/api/drupal/core%21tests%21Drupal%21FunctionalJavascriptTests%21WebDriverTestBase.php/class/WebDriverTestBase/11.x
-
-## practice-quality-drupal-unit-kernel-tests
-
-- **kind:** practice
-- **title:** Use Unit and Kernel tests only for well-scoped behavior
-- **path:** drupal/quality/practice-quality-drupal-unit-kernel-tests.md
-- **tags:** quality, testing, drupal, kernel
-- **relates_to:** practice-quality-one-test-class-one-method-per-tier, practice-quality-prefer-drupal-integration-tests, practice-quality-drupal-functional-browser-tests, practice-quality-drupal-coding-standards
-- **derived_from:** https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal, https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal/unit-tests, https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal/kernel-tests
 
 ## practice-quality-one-test-class-one-method-per-tier
 
 - **kind:** practice
 - **title:** Use one test class with one test method per Drupal integration tier
-- **path:** drupal/quality/practice-quality-one-test-class-one-method-per-tier.md
+- **path:** drupal/quality/testing/practice-quality-one-test-class-one-method-per-tier.md
 - **tags:** quality, testing, drupal, phpunit, kernel, functional
-- **relates_to:** practice-quality-prefer-drupal-integration-tests, practice-quality-drupal-unit-kernel-tests, practice-quality-drupal-functional-browser-tests, practice-quality-budget-test-assertions
+- **relates_to:** practice-quality-prefer-drupal-integration-tests, practice-quality-budget-test-assertions
 - **derived_from:** https://api.drupal.org/api/drupal/core%21tests%21Drupal%21KernelTests%21KernelTestBase.php/class/KernelTestBase/11.x, https://api.drupal.org/api/drupal/core%21tests%21Drupal%21Tests%21BrowserTestBase.php/class/BrowserTestBase/11.x, https://api.drupal.org/api/drupal/core%21tests%21Drupal%21FunctionalJavascriptTests%21WebDriverTestBase.php/class/WebDriverTestBase/11.x, https://docs.phpunit.de/en/11.5/writing-tests-for-phpunit.html#data-providers
 
 ## practice-quality-prefer-drupal-integration-tests
 
 - **kind:** practice
 - **title:** Prefer Drupal integration tests
-- **path:** drupal/quality/practice-quality-prefer-drupal-integration-tests.md
+- **path:** drupal/quality/testing/practice-quality-prefer-drupal-integration-tests.md
 - **tags:** quality, testing, drupal, phpunit
-- **relates_to:** practice-quality-drupal-functional-browser-tests, practice-quality-drupal-unit-kernel-tests, practice-quality-budget-test-assertions, practice-quality-one-test-class-one-method-per-tier, practice-quality-drupal-coding-standards
-- **derived_from:** https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal, https://www.drupal.org/docs/develop/automated-testing/types-of-tests-in-drupal, https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal/running-phpunit-tests, https://github.com/ddev/ddev-drupal-contrib
+- **relates_to:** practice-quality-budget-test-assertions, practice-quality-one-test-class-one-method-per-tier, practice-quality-drupal-coding-standards, practice-scope-tests-to-the-module
+- **derived_from:** https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal, https://www.drupal.org/docs/develop/automated-testing/types-of-tests-in-drupal, https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal/running-phpunit-tests, https://github.com/ddev/ddev-drupal-contrib, https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal/functional-tests, https://api.drupal.org/api/drupal/core%21tests%21Drupal%21Tests%21BrowserTestBase.php/class/BrowserTestBase/11.x, https://api.drupal.org/api/drupal/core%21tests%21Drupal%21FunctionalJavascriptTests%21WebDriverTestBase.php/class/WebDriverTestBase/11.x, https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal/unit-tests, https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal/kernel-tests
 
 ## practice-register-custom-plugin-managers-with-default-plugin-manager-parent
 
@@ -1003,7 +841,7 @@ Total nodes: 150
 - **title:** Register custom Media Library openers as tagged services
 - **path:** drupal/presentation/frontend-theme/practice-register-media-library-custom-openers-as-services.md
 - **tags:** drupal, media, services
-- **relates_to:** map-advanced-drupal-service-patterns, map-drupal-service-definitions-and-common-services, map-media-library-state-vocabulary
+- **relates_to:** map-advanced-drupal-service-patterns, map-drupal-service-definitions-and-common-services, map-media-library-three-component-architecture
 - **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21MediaLibraryOpenerInterface.php/interface/MediaLibraryOpenerInterface/11.x, https://api.drupal.org/api/drupal/core%21modules%21media_library%21src%21MediaLibraryState.php/class/MediaLibraryState/11.x, https://git.drupalcode.org/project/drupal/-/blob/11.x/core/modules/media_library/media_library.services.yml
 
 ## practice-register-views-handlers-in-views-data
@@ -1015,22 +853,31 @@ Total nodes: 150
 - **relates_to:** map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow, practice-alter-and-debug-plugin-definitions-through-managers
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/plugin-api/attribute-based-plugins, https://api.drupal.org/api/drupal/core%21modules%21views%21views.api.php/function/hook_views_data/11.x, https://api.drupal.org/api/drupal/core%21modules%21views%21src%21Attribute%21ViewsField.php/class/ViewsField/11.x, https://api.drupal.org/api/drupal/core%21modules%21views%21src%21Plugin%21views%21field%21FieldPluginBase.php/class/FieldPluginBase/11.x
 
+## practice-registrant-updates-reset-administrator-granted-consent-trust
+
+- **kind:** practice
+- **title:** Registrant updates reset administrator-granted consent trust
+- **path:** drupal/security/input-output/oauth-policy/practice-registrant-updates-reset-administrator-granted-consent-trust.md
+- **tags:** client-registration, rfc7592, security, consent
+- **relates_to:** map-registrationtype-enum-and-the-registration-type-consumer-field, practice-treat-anonymous-client-registration-and-token-bypass-permissions-as-design
+- **derived_from:** 8262b18c-94cb-4fa6-ac62-37606eda41e5:practice:1
+
 ## practice-return-cacheable-access-results
 
 - **kind:** practice
 - **title:** Return cacheable AccessResult decisions
 - **path:** drupal/security/access/practice-return-cacheable-access-results.md
 - **tags:** security, access, cache, drupal
-- **relates_to:** practice-include-cache-metadata-in-entity-access-handlers, practice-route-access-requirements-and-cacheability, map-drupal-security-patterns-by-context
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Access%21AccessResult.php/class/AccessResult/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityAccessControlHandler.php/class/EntityAccessControlHandler/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityInterface.php/function/EntityInterface%3A%3Aaccess/11.x
+- **relates_to:** practice-route-access-requirements-and-cacheability, map-drupal-security-patterns-by-context, practice-prefer-entity-query-for-entity-retrieval, map-drupal-entity-form-bases, map-drupal-form-building-patterns
+- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Access%21AccessResult.php/class/AccessResult/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityAccessControlHandler.php/class/EntityAccessControlHandler/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityInterface.php/function/EntityInterface%3A%3Aaccess/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheableDependencyInterface.php/interface/CacheableDependencyInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21form.api.php/function/hook_form_FORM_ID_alter/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21form.api.php/function/hook_form_BASE_FORM_ID_alter/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21entity.api.php/function/hook_entity_access/11.x
 
 ## practice-review-and-finish-generated-drupal-code
 
 - **kind:** practice
 - **title:** Review and finish generated Drupal code
-- **path:** drupal/quality/practice-review-and-finish-generated-drupal-code.md
+- **path:** drupal/quality/code-review-debugging/practice-review-and-finish-generated-drupal-code.md
 - **tags:** drush, generators, workflow
-- **relates_to:** map-developer-tools-drush-docs-map, map-drupal-migrate-api-reference, map-processing-workflow-moderation-map
+- **relates_to:** practice-define-drush-commands-with-attributes-and-autowiring, map-drupal-migrate-api-reference, practice-processing-content-moderation-workflow-guidance
 - **derived_from:** https://www.drush.org/latest/generators/, https://www.drush.org/latest/commands/generate/, https://www.drupal.org/docs/develop/standards
 
 ## practice-route-access-requirements-and-cacheability
@@ -1039,25 +886,16 @@ Total nodes: 150
 - **title:** Define route access with explicit requirements and cache metadata
 - **path:** drupal/security/access/practice-route-access-requirements-and-cacheability.md
 - **tags:** drupal, routing, access, cache
-- **relates_to:** practice-custom-breadcrumb-builders, practice-include-cache-metadata-in-entity-access-handlers, practice-return-cacheable-access-results
+- **relates_to:** practice-custom-breadcrumb-builders, practice-return-cacheable-access-results
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/routing-system/structure-of-routes, https://www.drupal.org/docs/drupal-apis/routing-system/access-checking-on-routes/custom-route-access-checking, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Routing%21Access%21AccessInterface.php/interface/AccessInterface/11.x
-
-## practice-run-the-drupal-security-checklist-before-deploying
-
-- **kind:** practice
-- **title:** Run the Drupal security checklist before deploying
-- **path:** drupal/tooling/practice-run-the-drupal-security-checklist-before-deploying.md
-- **tags:** security, deployment, checklist, site-architecture
-- **relates_to:** map-drupal-security-patterns-by-context, practice-avoid-common-security-vulnerabilities, practice-handle-files-securely
-- **derived_from:** https://www.drupal.org/docs/administering-a-drupal-site/security-in-drupal, https://www.drupal.org/docs/develop/security, https://www.drupal.org/security
 
 ## practice-scope-tests-to-the-module
 
 - **kind:** practice
 - **title:** Scope tests to the module
-- **path:** drupal/quality/practice-scope-tests-to-the-module.md
+- **path:** drupal/quality/testing/practice-scope-tests-to-the-module.md
 - **tags:** testing, phpunit, workflow
-- **relates_to:** practice-quality-prefer-drupal-integration-tests, map-processing-workflow-moderation-map, practice-keep-debugging-code-out-of-commits
+- **relates_to:** practice-quality-prefer-drupal-integration-tests, practice-processing-content-moderation-workflow-guidance, practice-keep-debugging-code-out-of-commits
 - **derived_from:** https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal/running-phpunit-tests, https://www.drupal.org/docs/develop/automated-testing/phpunit-in-drupal, https://github.com/ddev/ddev-drupal-contrib
 
 ## practice-secure-api-endpoints
@@ -1069,23 +907,14 @@ Total nodes: 150
 - **relates_to:** practice-validate-input-server-side, map-drupal-security-patterns-by-context, map-search-api-concepts-and-extension-points
 - **derived_from:** https://www.drupal.org/docs/administering-a-drupal-site/security-in-drupal, https://www.drupal.org/docs/drupal-apis/routing-system/access-checking-on-routes, https://www.drupal.org/docs/develop/security/cross-site-request-forgery
 
-## practice-secure-custom-table-queries
-
-- **kind:** practice
-- **title:** Secure custom table queries
-- **path:** drupal/security/input-output/practice-secure-custom-table-queries.md
-- **tags:** drupal, database, security
-- **relates_to:** practice-prevent-sql-injection-with-safe-query-apis, map-drupal-security-patterns-by-context, practice-avoid-common-security-vulnerabilities
-- **derived_from:** https://www.drupal.org/docs/drupal-apis/database-api/dynamic-queries, https://www.drupal.org/docs/drupal-apis/database-api/static-queries, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21Connection.php/function/Connection%3A%3AescapeLike/11.x
-
 ## practice-set-cache-metadata-on-block-plugin-builds
 
 - **kind:** practice
-- **title:** Set cache metadata on block plugin builds
-- **path:** drupal/data-cache/cache-render/practice-set-cache-metadata-on-block-plugin-builds.md
+- **title:** Build block plugins with configuration, context, and cache metadata
+- **path:** drupal/data-cache/cache-render/cache-metadata/practice-set-cache-metadata-on-block-plugin-builds.md
 - **tags:** drupal, plugins, blocks, cache
-- **relates_to:** practice-build-configurable-and-context-aware-plugins-with-cache-contexts, map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Block%21BlockPluginInterface.php/interface/BlockPluginInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Block%21Attribute%21Block.php/class/Block/11.x
+- **relates_to:** map-derivative-plugins-generate-dynamic-plugin-instances, map-drupal-mail-flow
+- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Block%21BlockPluginInterface.php/interface/BlockPluginInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Block%21Attribute%21Block.php/class/Block/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Plugin%21ContextAwarePluginInterface.php/interface/ContextAwarePluginInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Plugin%21ContextAwarePluginTrait.php/trait/ContextAwarePluginTrait/11.x
 
 ## practice-ship-environment-neutral-default-config-with-schema
 
@@ -1093,17 +922,17 @@ Total nodes: 150
 - **title:** Ship environment-neutral default config with a schema
 - **path:** drupal/contrib/practice-ship-environment-neutral-default-config-with-schema.md
 - **tags:** contrib, config, schema
-- **relates_to:** practice-define-schema-for-drupal-configuration, practice-use-update-hooks-for-schema-and-post-updates-for-data, practice-keep-secrets-out-of-code-and-config
-- **derived_from:** https://www.drupal.org/docs/develop/creating-modules/include-default-configuration-in-your-drupal-module, https://www.drupal.org/docs/drupal-apis/configuration-api/configuration-schemametadata, https://www.drupal.org/docs/drupal-apis/update-api/updating-configuration, https://www.drupal.org/node/2453919
+- **relates_to:** practice-use-update-hooks-for-schema-and-post-updates-for-data, practice-keep-secrets-out-of-code-and-config, practice-prefer-config-target-for-settings-forms, map-drupal-entity-form-bases, map-drupal-form-building-patterns
+- **derived_from:** https://www.drupal.org/docs/develop/creating-modules/include-default-configuration-in-your-drupal-module, https://www.drupal.org/docs/drupal-apis/configuration-api/configuration-schemametadata, https://www.drupal.org/docs/drupal-apis/update-api/updating-configuration, https://www.drupal.org/node/2453919, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21ConfigFormBase.php/class/ConfigFormBase/11.x
 
-## practice-tag-cache-entries-for-targeted-invalidation
+## practice-ship-security-fixes-as-discreet-public-prs
 
 - **kind:** practice
-- **title:** Tag cache entries for targeted invalidation
-- **path:** drupal/data-cache/cache-render/practice-tag-cache-entries-for-targeted-invalidation.md
-- **tags:** drupal, cache, invalidation
-- **relates_to:** practice-account-for-layout-builder-overrides, practice-build-configurable-and-context-aware-plugins-with-cache-contexts, practice-build-render-arrays-with-cache-metadata
-- **derived_from:** https://www.drupal.org/docs/drupal-apis/cache-api/cache-tags, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21Cache.php/function/Cache%3A%3AinvalidateTags/11.x
+- **title:** Ship security fixes as discreet public PRs
+- **path:** drupal/security/input-output/oauth-policy/practice-ship-security-fixes-as-discreet-public-prs.md
+- **tags:** security, disclosure, pull-requests, commits
+- **relates_to:** practice-keep-vulnerability-details-out-of-git-history, practice-write-security-tests-as-coverage-tests-not-exploits
+- **derived_from:** e8759211-e47c-42b2-9be9-872255cd32af:practice:0
 
 ## practice-tag-custom-normalizers-explicitly
 
@@ -1111,7 +940,7 @@ Total nodes: 150
 - **title:** Tag custom normalizers explicitly
 - **path:** drupal/apis/practice-tag-custom-normalizers-explicitly.md
 - **tags:** http, serialization, services
-- **relates_to:** map-advanced-drupal-service-patterns, map-drupal-service-definitions-and-common-services, map-jsonrpc-method-plugins
+- **relates_to:** map-advanced-drupal-service-patterns, map-drupal-service-definitions-and-common-services, practice-use-jsonrpc-for-business-logic
 - **derived_from:** https://api.drupal.org/api/drupal/core%21modules%21serialization%21serialization.services.yml/11.x, https://api.drupal.org/api/drupal/core%21modules%21serialization%21src%21Normalizer%21ContentEntityNormalizer.php/class/ContentEntityNormalizer/11.x, https://api.drupal.org/api/drupal/core%21modules%21serialization%21src%21Normalizer%21NormalizerBase.php/class/NormalizerBase/11.x
 
 ## practice-target-form-alters-precisely
@@ -1127,19 +956,10 @@ Total nodes: 150
 
 - **kind:** practice
 - **title:** Test JSON-RPC through handler and HTTP paths
-- **path:** drupal/quality/practice-test-jsonrpc-through-handler-and-http.md
+- **path:** drupal/quality/testing/practice-test-jsonrpc-through-handler-and-http.md
 - **tags:** http, jsonrpc, testing
-- **relates_to:** map-jsonrpc-method-plugins, practice-guard-jsonrpc-entity-crud-access, practice-use-jsonrpc-for-business-logic
+- **relates_to:** practice-use-jsonrpc-for-business-logic, practice-guard-jsonrpc-entity-crud-access
 - **derived_from:** https://www.drupal.org/project/jsonrpc, https://www.jsonrpc.org/specification
-
-## practice-token-replacements-must-carry-cache-metadata
-
-- **kind:** practice
-- **title:** Carry cache metadata through token replacements
-- **path:** drupal/data-cache/cache-render/practice-token-replacements-must-carry-cache-metadata.md
-- **tags:** drupal, tokens, cache
-- **relates_to:** practice-define-and-replace-custom-tokens-with-bubbleable-metadata, practice-account-for-layout-builder-overrides, practice-build-configurable-and-context-aware-plugins-with-cache-contexts
-- **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/token-api/token-api-hooks, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Utility%21Token.php/function/Token%3A%3Areplace/11.x
 
 ## practice-translation-strings-must-be-extractable
 
@@ -1147,26 +967,35 @@ Total nodes: 150
 - **title:** Keep translation strings extractable and placeholder-safe
 - **path:** drupal/presentation/frontend-theme/practice-translation-strings-must-be-extractable.md
 - **tags:** i18n, strings, javascript
-- **relates_to:** practice-content-translation-check-existing-translation-first, practice-use-drupal-ajax-for-dynamic-interactions, practice-write-idempotent-drupal-javascript-behaviors
+- **relates_to:** practice-content-translation-check-existing-translation-first, practice-use-drupal-ajax-form-patterns, practice-write-idempotent-drupal-javascript-behaviors
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21StringTranslation%21StringTranslationTrait.php/trait/StringTranslationTrait/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21StringTranslation%21TranslatableMarkup.php/class/TranslatableMarkup/11.x, https://api.drupal.org/api/drupal/core%21misc%21drupal.js/11.x
 
-## practice-use-autowired-attribute-drush-commands
+## practice-treat-anonymous-client-registration-and-token-bypass-permissions-as-design
 
 - **kind:** practice
-- **title:** Use autowired Symfony Console Drush commands
-- **path:** drupal/tooling/practice-use-autowired-attribute-drush-commands.md
-- **tags:** drush, commands, php, di
-- **relates_to:** practice-define-drush-commands-with-attributes-and-autowiring, practice-handle-drush-command-io-and-failures-explicitly, map-advanced-drupal-service-patterns
-- **derived_from:** https://www.drush.org/14.x/commands/, https://www.drush.org/14.x/dependency-injection/
+- **title:** Treat anonymous client registration and token bypass permissions as design
+- **path:** drupal/security/input-output/oauth-policy/practice-treat-anonymous-client-registration-and-token-bypass-permissions-as-design.md
+- **tags:** security, client-registration, permissions
+- **relates_to:** practice-leave-flood-control-and-rate-limiting-to-the-rate-limits-module, practice-no-install-default-or-configuration-combination-may-expose-a-critical-flaw, map-registrationtype-enum-and-the-registration-type-consumer-field
+- **derived_from:** 9225e8a5-9053-49e2-b0c4-4605695bb8e4:practice:3
 
 ## practice-use-cacheable-dependencies-for-render-cache-metadata
 
 - **kind:** practice
-- **title:** Use cacheable dependencies for render cache metadata
-- **path:** drupal/data-cache/cache-render/practice-use-cacheable-dependencies-for-render-cache-metadata.md
+- **title:** Tag cache entries through cacheable dependencies
+- **path:** drupal/data-cache/cache-render/cache-metadata/practice-use-cacheable-dependencies-for-render-cache-metadata.md
 - **tags:** cache, render, drupal
-- **relates_to:** practice-build-render-arrays-with-cache-metadata, practice-vary-render-cache-with-cache-contexts, map-non-form-render-element-types
-- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheableMetadata.php/class/CacheableMetadata/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheableDependencyInterface.php/interface/CacheableDependencyInterface/11.x
+- **relates_to:** practice-build-render-arrays-with-cache-metadata, map-non-form-render-element-types, practice-account-for-layout-builder-overrides, practice-set-cache-metadata-on-block-plugin-builds
+- **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheableMetadata.php/class/CacheableMetadata/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21CacheableDependencyInterface.php/interface/CacheableDependencyInterface/11.x, https://www.drupal.org/docs/drupal-apis/cache-api/cache-tags, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21Cache.php/function/Cache%3A%3AinvalidateTags/11.x
+
+## practice-use-ci-on-main-as-the-test-baseline
+
+- **kind:** practice
+- **title:** Use CI on main as the test baseline
+- **path:** drupal/quality/testing/practice-use-ci-on-main-as-the-test-baseline.md
+- **tags:** testing, ci, workflow
+- **relates_to:** practice-scope-tests-to-the-module
+- **derived_from:** a49175bf-248a-45b4-801d-62bb499f1b5f:practice:0
 
 ## practice-use-database-api-only-for-custom-tables
 
@@ -1174,17 +1003,8 @@ Total nodes: 150
 - **title:** Use Database API only for custom tables
 - **path:** drupal/data-cache/database/practice-use-database-api-only-for-custom-tables.md
 - **tags:** database, entities, drupal
-- **relates_to:** practice-use-database-api-sparingly-for-custom-tables, map-drupal-entity-form-bases, map-typed-entity-wrapper-structure
+- **relates_to:** map-drupal-entity-form-bases, map-typed-entity-wrapper-structure
 - **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/database-api, https://www.drupal.org/docs/drupal-apis/entity-api, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21Connection.php/class/Connection/11.x
-
-## practice-use-database-api-sparingly-for-custom-tables
-
-- **kind:** practice
-- **title:** Use Database API sparingly for custom tables
-- **path:** drupal/data-cache/database/practice-use-database-api-sparingly-for-custom-tables.md
-- **tags:** drupal, database, entities
-- **relates_to:** practice-use-database-api-only-for-custom-tables, map-drupal-entity-form-bases, map-typed-entity-wrapper-structure
-- **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/database-api, https://www.drupal.org/docs/drupal-apis/entity-api
 
 ## practice-use-dedicated-psr3-logger-channels
 
@@ -1192,34 +1012,25 @@ Total nodes: 150
 - **title:** Use dedicated PSR-3 logger channels
 - **path:** drupal/architecture/services/practice-use-dedicated-psr3-logger-channels.md
 - **tags:** drupal, logging, services
-- **relates_to:** map-advanced-drupal-service-patterns, map-drupal-service-definitions-and-common-services, map-symfony-events-and-custom-events
+- **relates_to:** map-advanced-drupal-service-patterns, map-drupal-service-definitions-and-common-services, practice-use-event-subscribers-for-events-not-entity-operations
 - **derived_from:** https://www.drupal.org/docs/8/api/logging-api/overview, https://api.drupal.org/api/drupal/core%21core.services.yml/service/logger.channel_base/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Logger%21LoggerChannelInterface.php/interface/LoggerChannelInterface/11.x
 
 ## practice-use-display-modes-for-entity-rendering
 
 - **kind:** practice
 - **title:** Use display modes for entity rendering
-- **path:** drupal/data-cache/cache-render/practice-use-display-modes-for-entity-rendering.md
+- **path:** drupal/data-cache/cache-render/rendering/practice-use-display-modes-for-entity-rendering.md
 - **tags:** drupal, render, display
 - **relates_to:** map-non-form-render-element-types, practice-build-render-arrays-with-cache-metadata, practice-define-layout-plugins-by-complexity
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/entity-api/display-modes-view-modes-and-form-modes, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityViewBuilderInterface.php/interface/EntityViewBuilderInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityDisplayRepositoryInterface.php/interface/EntityDisplayRepositoryInterface/11.x
 
-## practice-use-drupal-ajax-for-dynamic-interactions
-
-- **kind:** practice
-- **title:** Use Drupal.ajax for dynamic interactions
-- **path:** drupal/presentation/frontend-theme/practice-use-drupal-ajax-for-dynamic-interactions.md
-- **tags:** frontend, ajax, javascript, drupal
-- **relates_to:** map-ajax-command-reference-surface, practice-attach-frontend-assets-through-libraries, practice-modal-dialog-route-links
-- **derived_from:** https://api.drupal.org/api/drupal/core%21core.api.php/group/ajax/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Ajax%21AjaxResponse.php/class/AjaxResponse/11.x, https://api.drupal.org/api/drupal/core%21misc%21ajax.js/11.x
-
 ## practice-use-drupal-ajax-form-patterns
 
 - **kind:** practice
-- **title:** Use Drupal AJAX form patterns
+- **title:** Use Drupal AJAX patterns for forms and dynamic UI
 - **path:** drupal/presentation/forms/practice-use-drupal-ajax-form-patterns.md
 - **tags:** forms, ajax, drupal
-- **relates_to:** map-ajax-command-reference-surface, map-drupal-entity-form-bases, map-drupal-form-building-patterns
+- **relates_to:** map-ajax-command-reference-surface, map-drupal-entity-form-bases, map-drupal-form-building-patterns, practice-attach-frontend-assets-through-libraries, practice-modal-dialog-route-links
 - **derived_from:** https://api.drupal.org/api/drupal/core%21core.api.php/group/ajax/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Ajax%21AjaxResponse.php/class/AjaxResponse/11.x, https://api.drupal.org/api/drupal/core%21misc%21ajax.js/11.x
 
 ## practice-use-entity-reference-revisions-for-paragraph-fields
@@ -1228,7 +1039,7 @@ Total nodes: 150
 - **title:** Use Entity Reference Revisions For Paragraph Fields
 - **path:** drupal/content-model/layout-paragraphs/practice-use-entity-reference-revisions-for-paragraph-fields.md
 - **tags:** drupal, paragraphs, revisions, site-architecture
-- **relates_to:** map-paragraphs-advanced-layout-library-performance, map-paragraphs-structured-content-composition, practice-keep-paragraphs-depth-and-revisions-under-control
+- **relates_to:** map-paragraphs-advanced-layout-library-performance, practice-keep-paragraphs-depth-and-revisions-under-control
 - **derived_from:** https://www.drupal.org/project/paragraphs, https://www.drupal.org/project/entity_reference_revisions
 
 ## practice-use-event-subscribers-for-events-not-entity-operations
@@ -1237,7 +1048,7 @@ Total nodes: 150
 - **title:** Use subscribers for events, entity hooks for entities
 - **path:** drupal/architecture/hooks-events/practice-use-event-subscribers-for-events-not-entity-operations.md
 - **tags:** drupal, events, hooks
-- **relates_to:** map-symfony-events-and-custom-events, practice-choose-entity-lifecycle-hooks-by-save-phase, practice-only-procedural-hooks-for-container-unavailable-cases
+- **relates_to:** practice-choose-entity-lifecycle-hooks-by-save-phase, practice-prefer-oop-hooks-in-src-hook, practice-cache-computed-service-data-with-cachebackendinterface, practice-register-custom-plugin-managers-with-default-plugin-manager-parent, practice-register-media-library-custom-openers-as-services
 - **derived_from:** https://api.drupal.org/api/drupal/core%21core.api.php/group/events/11.x, https://www.drupal.org/node/3357408, https://api.drupal.org/api/drupal/core%21core.api.php/group/hooks/11.x
 
 ## practice-use-jsonapi-for-entity-crud
@@ -1246,7 +1057,7 @@ Total nodes: 150
 - **title:** Use JSON:API for entity CRUD when the site enables it
 - **path:** drupal/apis/practice-use-jsonapi-for-entity-crud.md
 - **tags:** http, jsonapi, entities, crud
-- **relates_to:** practice-guard-jsonrpc-entity-crud-access, map-drupal-entity-form-bases, map-jsonrpc-method-plugins
+- **relates_to:** practice-guard-jsonrpc-entity-crud-access, map-drupal-entity-form-bases, practice-use-jsonrpc-for-business-logic
 - **derived_from:** https://www.drupal.org/docs/core-modules-and-themes/core-modules/jsonapi-module, https://api.drupal.org/api/drupal/core%21modules%21jsonapi%21jsonapi.api.php/11.x, https://api.drupal.org/api/drupal/core%21modules%21jsonapi%21src%21Routing%21Routes.php/class/Routes/11.x, https://www.drupal.org/project/jsonapi_extras
 
 ## practice-use-jsonrpc-for-business-logic
@@ -1255,8 +1066,8 @@ Total nodes: 150
 - **title:** Use JSON-RPC for business logic when the project already uses it
 - **path:** drupal/apis/practice-use-jsonrpc-for-business-logic.md
 - **tags:** http, jsonrpc, api, workflow
-- **relates_to:** map-jsonrpc-method-plugins, practice-guard-jsonrpc-entity-crud-access, practice-test-jsonrpc-through-handler-and-http
-- **derived_from:** https://www.drupal.org/project/jsonrpc, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/jsonrpc.routing.yml, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/modules/jsonrpc_discovery/jsonrpc_discovery.routing.yml, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/JsonRpcObject/Error.php
+- **relates_to:** practice-guard-jsonrpc-entity-crud-access, practice-test-jsonrpc-through-handler-and-http
+- **derived_from:** https://www.drupal.org/project/jsonrpc, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/jsonrpc.routing.yml, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/modules/jsonrpc_discovery/jsonrpc_discovery.routing.yml, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/JsonRpcObject/Error.php, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/Attribute/JsonRpcMethod.php, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/JsonRpcObject/ParameterBag.php
 
 ## practice-use-messenger-for-user-facing-flash-notices
 
@@ -1289,7 +1100,7 @@ Total nodes: 150
 
 - **kind:** practice
 - **title:** Use stream wrappers for files
-- **path:** drupal/security/input-output/practice-use-stream-wrappers-for-files.md
+- **path:** drupal/security/input-output/input-files/practice-use-stream-wrappers-for-files.md
 - **tags:** files, storage, drupal
 - **relates_to:** practice-handle-files-securely, map-advanced-drupal-service-patterns, map-ajax-command-reference-surface
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/file-api, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21File%21FileSystemInterface.php/interface/FileSystemInterface/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21File%21FileExists.php/enum/FileExists/11.x, https://api.drupal.org/api/drupal/core%21modules%21system%21system.api.php/function/hook_file_download/11.x
@@ -1306,38 +1117,20 @@ Total nodes: 150
 ## practice-use-update-hooks-for-schema-and-post-updates-for-data
 
 - **kind:** practice
-- **title:** Use update hooks for schema and post updates for data
+- **title:** Use install hooks at install time and update hooks after release
 - **path:** drupal/tooling/practice-use-update-hooks-for-schema-and-post-updates-for-data.md
 - **tags:** drupal, updates, schema
-- **relates_to:** map-advanced-drupal-service-patterns, map-ajax-command-reference-surface, map-derivative-plugins-generate-dynamic-plugin-instances
-- **derived_from:** https://www.drupal.org/docs/drupal-apis/update-api, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_update_N/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_post_update_NAME/11.x
+- **relates_to:** map-advanced-drupal-service-patterns, map-ajax-command-reference-surface, map-derivative-plugins-generate-dynamic-plugin-instances, map-layout-builder-page-assembly
+- **derived_from:** https://www.drupal.org/docs/drupal-apis/update-api, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_update_N/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_post_update_NAME/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_install/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21database.api.php/function/hook_schema/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Extension%21module.api.php/function/hook_requirements/11.x
 
 ## practice-validate-input-server-side
 
 - **kind:** practice
 - **title:** Validate input server-side before use
-- **path:** drupal/security/input-output/practice-validate-input-server-side.md
+- **path:** drupal/security/input-output/input-files/practice-validate-input-server-side.md
 - **tags:** security, validation, forms, drupal
 - **relates_to:** map-drupal-entity-form-bases, map-drupal-form-building-patterns, map-drupal-security-patterns-by-context
 - **derived_from:** https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21FormInterface.php/function/FormInterface%3A%3AvalidateForm/11.x, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Entity%21EntityInterface.php/function/EntityInterface%3A%3Avalidate/11.x, https://www.drupal.org/docs/drupal-apis/security-api
-
-## practice-validate-jsonrpc-business-methods
-
-- **kind:** practice
-- **title:** Validate JSON-RPC business methods
-- **path:** drupal/apis/practice-validate-jsonrpc-business-methods.md
-- **tags:** http, jsonrpc, validation, errors
-- **relates_to:** map-jsonrpc-method-plugins, practice-guard-jsonrpc-entity-crud-access, practice-test-jsonrpc-through-handler-and-http
-- **derived_from:** https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/Exception/JsonRpcException.php, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/JsonRpcObject/Error.php, https://git.drupalcode.org/project/jsonrpc/-/blob/3.0.1/src/JsonRpcObject/ParameterBag.php
-
-## practice-vary-render-cache-with-cache-contexts
-
-- **kind:** practice
-- **title:** Vary render cache with cache contexts
-- **path:** drupal/data-cache/cache-render/practice-vary-render-cache-with-cache-contexts.md
-- **tags:** drupal, cache, render
-- **relates_to:** practice-build-render-arrays-with-cache-metadata, practice-use-cacheable-dependencies-for-render-cache-metadata, map-non-form-render-element-types
-- **derived_from:** https://www.drupal.org/docs/drupal-apis/cache-api/cache-contexts, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cache%21Context%21CacheContextsManager.php/class/CacheContextsManager/11.x
 
 ## practice-wrap-atomic-custom-table-operations-in-transactions
 
@@ -1345,7 +1138,7 @@ Total nodes: 150
 - **title:** Wrap atomic custom table operations in transactions
 - **path:** drupal/data-cache/database/practice-wrap-atomic-custom-table-operations-in-transactions.md
 - **tags:** drupal, database, transactions
-- **relates_to:** practice-prevent-sql-injection-with-safe-query-apis, practice-secure-custom-table-queries, practice-use-database-api-only-for-custom-tables
+- **relates_to:** practice-prevent-sql-injection-with-safe-query-apis, practice-use-database-api-only-for-custom-tables
 - **derived_from:** https://www.drupal.org/docs/develop/drupal-apis/database-api/database-transactions, https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21Transaction%21Transaction.php/class/Transaction/11.x
 
 ## practice-write-idempotent-drupal-javascript-behaviors
@@ -1354,5 +1147,14 @@ Total nodes: 150
 - **title:** Write idempotent Drupal JavaScript behaviors
 - **path:** drupal/presentation/frontend-theme/practice-write-idempotent-drupal-javascript-behaviors.md
 - **tags:** frontend, javascript, behaviors, security
-- **relates_to:** practice-use-drupal-ajax-for-dynamic-interactions, map-ajax-command-reference-surface, map-drupal-security-patterns-by-context
+- **relates_to:** practice-use-drupal-ajax-form-patterns, map-ajax-command-reference-surface, map-drupal-security-patterns-by-context
 - **derived_from:** https://www.drupal.org/docs/drupal-apis/javascript-api/javascript-api-overview, https://api.drupal.org/api/drupal/core%21misc%21drupal.js/11.x, https://git.drupalcode.org/project/drupal/-/blob/11.x/core/assets/vendor/once/once.js
+
+## practice-write-security-tests-as-coverage-tests-not-exploits
+
+- **kind:** practice
+- **title:** Write security tests as coverage tests, not exploits
+- **path:** drupal/quality/testing/practice-write-security-tests-as-coverage-tests-not-exploits.md
+- **tags:** security, testing, functional-tests
+- **relates_to:** practice-keep-vulnerability-details-out-of-git-history, practice-quality-budget-test-assertions
+- **derived_from:** 9225e8a5-9053-49e2-b0c4-4605695bb8e4:practice:2

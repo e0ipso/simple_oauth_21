@@ -17,21 +17,21 @@ kk_derived_from:
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21TempStore%21SharedTempStore.php/class/SharedTempStore/11.x
 kk_relates_to:
   - practice-clean-up-tempstore-data-after-workflows
-  - practice-define-schema-for-drupal-configuration
-  - practice-do-not-write-directly-to-state-key-value-collection
+  - practice-ship-environment-neutral-default-config-with-schema
+  - practice-keep-runtime-storage-out-of-config-export
 kk_depends_on: []
 kk_confidence: medium
 ---
-`PrivateTempStore` is per-user temporary storage using keys internally prefixed with the owner ID. It is suited to multi-step forms and user drafts; anonymous users receive a session-based owner key.
+`PrivateTempStore` is per-user: keys are prefixed with the owner ID, and anonymous users get a session-based owner. Use it for multi-step forms and drafts.
 
-`SharedTempStore` allows multiple users to access the same keys and tracks owner metadata for conflict detection. It supports operations such as `setIfNotExists()`, `setIfOwner()`, `getIfOwner()`, and `getMetadata()`.
+`SharedTempStore` lets several users share keys and records the owner for conflict detection, with `setIfNotExists()`, `setIfOwner()`, `getIfOwner()`, and `getMetadata()`.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [practice-clean-up-tempstore-data-after-workflows](practice-clean-up-tempstore-data-after-workflows.md)
-- Related: [practice-define-schema-for-drupal-configuration](practice-define-schema-for-drupal-configuration.md)
-- Related: [practice-do-not-write-directly-to-state-key-value-collection](practice-do-not-write-directly-to-state-key-value-collection.md)
+- Related: [practice-ship-environment-neutral-default-config-with-schema](../../contrib/practice-ship-environment-neutral-default-config-with-schema.md)
+- Related: [practice-keep-runtime-storage-out-of-config-export](practice-keep-runtime-storage-out-of-config-export.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

@@ -17,22 +17,20 @@ kk_derived_from:
   - >-
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Form%21ConfigTarget.php/class/ConfigTarget/11.x
 kk_relates_to:
-  - practice-define-schema-for-drupal-configuration
+  - practice-ship-environment-neutral-default-config-with-schema
   - practice-entity-browser-integration-gotchas
   - practice-extend-addformbase-for-custom-media-add-forms
 kk_depends_on: []
 kk_confidence: medium
 ---
-The forms documentation maps common Drupal form classes and patterns: ConfigFormBase for settings forms, FormBase for custom standalone forms, ConfirmFormBase for confirmation flows, and FormStateInterface for values, errors, redirects, and rebuild state.
+Form bases: `ConfigFormBase` for settings, `FormBase` for standalone forms, `ConfirmFormBase` for confirmations. `FormStateInterface` carries values, errors, redirects, and rebuild state. Settings forms bind elements with `#config_target` (see that node).
 
-Settings forms can bind elements to configuration with #config_target, including nested keys and ConfigTarget transforms for values such as newline-separated textarea input to arrays. With ConfigFormBase's default submit handling, a submitForm() override is not needed for basic #config_target saving.
-
-The same reference lists common element types, common render properties such as #required, #default_value, #access, #states, #prefix/#suffix, and validation patterns for both form-level and element-level validators.
+Common properties: `#required`, `#default_value`, `#access`, `#states`, `#prefix`/`#suffix`. Validate at form level or with element validators.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-define-schema-for-drupal-configuration](../../data-cache/storage-config/practice-define-schema-for-drupal-configuration.md)
+- Related: [practice-ship-environment-neutral-default-config-with-schema](../../contrib/practice-ship-environment-neutral-default-config-with-schema.md)
 - Related: [practice-entity-browser-integration-gotchas](practice-entity-browser-integration-gotchas.md)
 - Related: [practice-extend-addformbase-for-custom-media-add-forms](practice-extend-addformbase-for-custom-media-add-forms.md)
 <!-- kk:related:end -->

@@ -2,8 +2,8 @@
 type: practice
 title: Design reliable queue processing for at-least-once delivery
 description: >-
-  Reliable Drupal queues can duplicate work, so workers and manual processors
-  should be idempotent and map queue exceptions to the intended retry behavior.
+  Reliable queues can repeat work: make processing idempotent, and have manual
+  processors claim, delete, and release items explicitly.
 tags:
   - drupal
   - queue
@@ -18,20 +18,24 @@ kk_derived_from:
   - >-
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Cron.php/class/Cron/11.x
 kk_relates_to:
-  - practice-match-queue-worker-id-to-queue-name
+  - practice-processing-queueworker-plugin-pattern
   - practice-processing-cron-basic-patterns
-  - practice-processing-queue-api-operations
+  - map-search-api-concepts-and-extension-points
 kk_depends_on: []
 kk_confidence: high
 ---
-Reliable queues request best-effort ordering and at-least-once execution, so processing may occur more than once. Design workers to detect already-processed items before doing irreversible work, then mark completion after success. Manual processors should instantiate the QueueWorker by queue name, process bounded item counts, delete successful items, release RequeueException items, release and stop on SuspendQueueException, and delete only failures that are classified as permanent. Configure queue backends in settings.php with `queue_default`, `queue_service_$name`, or `queue_reliable_service_$name`; use Drush queue commands to run, list, or clear queues operationally.
+Inject `QueueFactory` and add work with `createItem()`. Choose backends in `settings.php` with `queue_default`, `queue_service_$name`, or `queue_reliable_service_$name`; run, list, or clear queues with Drush.
+
+Reliable queues (the reliable flag) trade scalability for best-effort ordering and at-least-once execution, so an item may run twice: check for prior processing before irreversible work, and mark completion after success.
+
+Manual processors instantiate the QueueWorker by queue name, handle a bounded number of items, and claim each with a lease; a claimed item stays queued until deleted or released. Delete after success or a permanent failure. Release on `RequeueException` and other retryable errors; release and stop on `SuspendQueueException`. `claimItem()` returns FALSE when nothing can be claimed; `numberOfItems()` is approximate.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-match-queue-worker-id-to-queue-name](practice-match-queue-worker-id-to-queue-name.md)
+- Related: [practice-processing-queueworker-plugin-pattern](practice-processing-queueworker-plugin-pattern.md)
 - Related: [practice-processing-cron-basic-patterns](practice-processing-cron-basic-patterns.md)
-- Related: [practice-processing-queue-api-operations](practice-processing-queue-api-operations.md)
+- Related: [map-search-api-concepts-and-extension-points](../../content-model/media-seo-search/map-search-api-concepts-and-extension-points.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

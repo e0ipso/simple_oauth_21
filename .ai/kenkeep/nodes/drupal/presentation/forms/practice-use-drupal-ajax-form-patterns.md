@@ -1,9 +1,9 @@
 ---
 type: practice
-title: Use Drupal AJAX form patterns
+title: Use Drupal AJAX patterns for forms and dynamic UI
 description: >-
-  Build Drupal form AJAX with #ajax callbacks, wrapper IDs, AjaxResponse
-  commands, and rebuilds for dynamic items.
+  Use #ajax callbacks with wrapper IDs and rebuilds in forms, and Drupal.ajax
+  with AjaxResponse commands for other Drupal-rendered UI updates.
 tags:
   - forms
   - ajax
@@ -19,14 +19,16 @@ kk_relates_to:
   - map-ajax-command-reference-surface
   - map-drupal-entity-form-bases
   - map-drupal-form-building-patterns
+  - practice-attach-frontend-assets-through-libraries
+  - practice-modal-dialog-route-links
 kk_depends_on: []
 kk_confidence: medium
 ---
-For AJAX-enabled Drupal forms, attach #ajax to the triggering element, make its wrapper value match the rendered wrapper element id, and return the wrapper element from the callback rather than only its inner content.
+In forms, put `#ajax` on the triggering element with a wrapper matching the rendered wrapper element's id, and return the whole wrapper element from the callback, not its inner content.
 
-Use AjaxResponse commands such as ReplaceCommand, HtmlCommand, InvokeCommand, AlertCommand, RedirectCommand, and modal commands when a callback needs multiple client-side effects. For add/remove controls, skip validation with #limit_validation_errors => [] when appropriate, update form state, and call setRebuild().
+For several client-side effects, return an `AjaxResponse` with commands such as `ReplaceCommand`, `HtmlCommand`, `InvokeCommand`, `AlertCommand`, `RedirectCommand`, and modal commands. Add/remove buttons can skip validation with `#limit_validation_errors => []`, update form state, and call `setRebuild()`.
 
-Outside forms, prefer Drupal.ajax() when the server should return Drupal AjaxResponse commands. Use JSON endpoints or fetch deliberately for API-style data flows where custom client rendering, cacheability, and error handling are part of the design.
+Outside forms, use `Drupal.ajax()` when the server returns DOM, messages, settings, redirects, or dialogs; it shares the `#ajax` protocol and Drupal handles its commands and errors. JSON endpoints and fetch suit API-style flows, but then client rendering, cacheability, access, and errors are yours.
 
 <!-- kk:related:start -->
 # Related
@@ -34,6 +36,8 @@ Outside forms, prefer Drupal.ajax() when the server should return Drupal AjaxRes
 - Related: [map-ajax-command-reference-surface](../frontend-theme/map-ajax-command-reference-surface.md)
 - Related: [map-drupal-entity-form-bases](map-drupal-entity-form-bases.md)
 - Related: [map-drupal-form-building-patterns](map-drupal-form-building-patterns.md)
+- Related: [practice-attach-frontend-assets-through-libraries](../frontend-theme/practice-attach-frontend-assets-through-libraries.md)
+- Related: [practice-modal-dialog-route-links](../routing-navigation/practice-modal-dialog-route-links.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

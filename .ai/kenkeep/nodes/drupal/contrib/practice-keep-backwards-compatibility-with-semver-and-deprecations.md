@@ -24,11 +24,11 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-Contrib releases that are compatible only with Drupal 9 or newer use semantic versioning tags, `{major}.{minor}.{patch}`. Older projects can still use legacy `8.x-*` numbering. Develop on the project's release branch, usually a `{major}.x` branch such as `2.x`, and not on `master`. The project version is independent of the core version. Other modules and sites depend on the public API of each release, so a minor or patch release must not break them. Keep breaking changes for the next major.
+Releases for Drupal 9+ only use semver tags, `{major}.{minor}.{patch}`; older projects may keep `8.x-*`. Develop on the `{major}.x` release branch, such as `2.x`, not `master`; the project version is independent of core's. Minor and patch releases must not break the public API; breaking changes wait for the next major.
 
-To change or remove a public class, method, service or hook, deprecate it first and keep it working. Contrib versions in deprecation messages use the form `project:major.minor.patch`. Add a docblock tag in this form: `@deprecated in mymodule:2.3.0 and is removed from mymodule:3.0.0. Use \Drupal\mymodule\NewThing instead.` with `@see` and the change record URL. At the start of the backwards-compatibility code path, call `@trigger_error('... is deprecated in mymodule:2.3.0 and is removed from mymodule:3.0.0. Use ... instead. See https://www.drupal.org/node/...', E_USER_DEPRECATED);`. The `@` operator suppresses the notice by default, and error handlers in tests and development can still capture it. Remove the deprecated code only in a later major.
+Before changing or removing a public class, method, service, or hook, deprecate it and keep it working. Contrib versions are written `project:major.minor.patch`. Docblock: `@deprecated in mymodule:2.3.0 and is removed from mymodule:3.0.0. Use \Drupal\mymodule\NewThing instead.` plus `@see` with the change record URL. At the start of the backwards-compatibility path: `@trigger_error('... is deprecated in mymodule:2.3.0 and is removed from mymodule:3.0.0. Use ... instead. See https://www.drupal.org/node/...', E_USER_DEPRECATED);`; the `@` hides the notice, while test and development handlers still capture it. Remove deprecated code only in a later major.
 
-Write a change record on drupal.org for each deprecation and each behavior change that other code must react to, and link it from the deprecation message. Changes to stored data or active configuration also need an update hook, so existing sites get them.
+Write a change record for each deprecation and each behavior change other code must react to, and link it from the message. Changes to stored data or active config also need an update hook.
 
 <!-- kk:related:start -->
 # Related

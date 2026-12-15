@@ -24,17 +24,15 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-Secrets belong in environment variables or uncommitted `settings.php` overrides, or in the Key module or a Vault-backed key provider when the site already uses one. They do not belong in PHP code or exported configuration.
+Secrets such as database credentials and API keys never go in PHP code or exported config. Read them at runtime from environment variables, uncommitted `settings.php` or `settings.local.php` overrides, or the Key module or a Vault-backed provider when the site already uses one (Vault for production if the site runs it).
 
-Database credentials and API keys should be environment-specific and read from the environment or a key repository at runtime. `settings.php` or `settings.local.php` can override sensitive config outside version control.
-
-Support rotation through versioned or date-based key names, and audit secret access without logging the secret values themselves. Sites that already run Vault should use it for production secrets. A contrib module should accept secrets through settings overrides and make Key or Vault support optional. Do not add a dependency on `key` or `vault` only because this node recommends it. In a contrib module, add it only when the module's own feature cannot work without it.
+Rotate with versioned or date-based key names, and audit access without logging values. A contrib module accepts secrets through settings overrides and keeps Key or Vault support optional; this alone does not justify a dependency on `key` or `vault` (see the contrib dependencies node).
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [map-drupal-security-patterns-by-context](../input-output/map-drupal-security-patterns-by-context.md)
-- Related: [practice-avoid-common-security-vulnerabilities](../input-output/practice-avoid-common-security-vulnerabilities.md)
+- Related: [map-drupal-security-patterns-by-context](../input-output/output-queries/map-drupal-security-patterns-by-context.md)
+- Related: [practice-avoid-common-security-vulnerabilities](../input-output/output-queries/practice-avoid-common-security-vulnerabilities.md)
 - Related: [practice-define-config-entity-export-and-prefix-explicitly](../../data-cache/storage-config/practice-define-config-entity-export-and-prefix-explicitly.md)
 <!-- kk:related:end -->
 

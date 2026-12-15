@@ -19,22 +19,20 @@ kk_derived_from:
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Mail%21Plugin%21Mail%21TestMailCollector.php/class/TestMailCollector/11.x
 kk_relates_to:
   - practice-alter-and-debug-plugin-definitions-through-managers
-  - practice-build-configurable-and-context-aware-plugins-with-cache-contexts
+  - practice-set-cache-metadata-on-block-plugin-builds
   - practice-define-action-plugins-with-access-and-type-scope
 kk_depends_on: []
 kk_confidence: medium
 ---
-Drupal mail is sent through the `plugin.manager.mail` service. `MailManager::mail()` uses the module and key to invoke `{$module}_mail()`, compose a message ID like `{$module}_{$key}`, and pass arbitrary params into the mail hook.
+Mail goes through the `plugin.manager.mail` service. `MailManager::mail()` invokes `{$module}_mail()` with the key and params, and builds the message ID `{$module}_{$key}`.
 
-Mail plugins implement `MailInterface::format()` and `MailInterface::mail()`. The `system.mail` configuration routes specific message IDs, module-wide messages, or the default route to plugins such as `php_mail`, custom mailers, or `null_mail`.
-
-When the core test mail collector is configured, outgoing mail is captured in state under `system.test_mail_collector` instead of being sent.
+Mail plugins implement `MailInterface::format()` and `MailInterface::mail()`. The `system.mail` config routes a message ID, a whole module, or the default to a plugin such as `php_mail`, a custom mailer, or `null_mail`. With the core test mail collector configured, mail is stored in state under `system.test_mail_collector` instead of being sent.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/practice-alter-and-debug-plugin-definitions-through-managers.md)
-- Related: [practice-build-configurable-and-context-aware-plugins-with-cache-contexts](../../data-cache/cache-render/practice-build-configurable-and-context-aware-plugins-with-cache-contexts.md)
+- Related: [practice-alter-and-debug-plugin-definitions-through-managers](../../quality/code-review-debugging/practice-alter-and-debug-plugin-definitions-through-managers.md)
+- Related: [practice-set-cache-metadata-on-block-plugin-builds](../../data-cache/cache-render/cache-metadata/practice-set-cache-metadata-on-block-plugin-builds.md)
 - Related: [practice-define-action-plugins-with-access-and-type-scope](../../security/access/practice-define-action-plugins-with-access-and-type-scope.md)
 <!-- kk:related:end -->
 

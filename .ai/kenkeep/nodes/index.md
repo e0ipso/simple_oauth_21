@@ -14,8 +14,16 @@ okf_version: '0.1'
 _None yet._
 
 ## Components (what exists)
-_None yet._
+- Open [**Repository-served (unsaved) consumers**](map-repository-served-unsaved-consumers.md) to learn about: simple_oauth.repositories.client can be decorated to serve consumers that are never saved; storage lookups by client_id miss them. #consumers #client-repository #simple-oauth #integration
 
 ## By topic
 
-_No tags yet._
+### #client-repository
+- Open [**Repository-served (unsaved) consumers**](map-repository-served-unsaved-consumers.md) — simple_oauth.repositories.client can be decorated to serve consumers that are never saved; storage lookups by client_id miss them.
+### #consumers
+- Open [**RegistrationType enum and the registration_type consumer field**](drupal/security/input-output/oauth-policy/map-registrationtype-enum-and-the-registration-type-consumer-field.md) — RegistrationType (manual, dynamic) records how a consumer was registered; isManual() is the one check for self-registered client rules.
+- Open [**Repository-served (unsaved) consumers**](map-repository-served-unsaved-consumers.md) — simple_oauth.repositories.client can be decorated to serve consumers that are never saved; storage lookups by client_id miss them.
+### #integration
+- Open [**Repository-served (unsaved) consumers**](map-repository-served-unsaved-consumers.md) — simple_oauth.repositories.client can be decorated to serve consumers that are never saved; storage lookups by client_id miss them.
+### #simple-oauth
+- Open [**Repository-served (unsaved) consumers**](map-repository-served-unsaved-consumers.md) — simple_oauth.repositories.client can be decorated to serve consumers that are never saved; storage lookups by client_id miss them.

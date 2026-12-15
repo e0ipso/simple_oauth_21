@@ -17,24 +17,20 @@ kk_derived_from:
   - >-
     https://api.drupal.org/api/drupal/core%21lib%21Drupal%21Core%21Database%21Connection.php/function/Connection%3A%3AescapeLike/11.x
 kk_relates_to:
-  - practice-secure-custom-table-queries
   - map-drupal-security-patterns-by-context
   - practice-avoid-common-security-vulnerabilities
 kk_depends_on: []
 kk_confidence: high
 ---
-Prefer Drupal Entity Query when possible, and keep `accessCheck(TRUE)` on user-facing entity queries. When using the Database API, build queries with placeholders, `condition()`, `insert()`, and `update()` rather than string concatenation.
+Prefer Entity Query, with `accessCheck(TRUE)` on user-facing queries. With the Database API, including custom tables, use placeholders, `condition()`, `insert()`, and `update()`; never concatenate user input into SQL. For raw SQL, use parameterized `query()`.
 
-Escape LIKE patterns with `$database->escapeLike()` because percent and underscore are wildcards. Use parameterized `query()` for raw SQL when the query builder is not suitable.
-
-Never put user input directly into SQL identifiers or clauses. Dynamic table names, column names, sort fields, and similar identifiers must come from explicit allowlists.
+Escape LIKE input with `$database->escapeLike()` before adding wildcards, since `%` and `_` are wildcards. Identifiers such as table names (including the table passed to `select()`), columns, and sort fields come only from explicit allowlists, never from user input.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-secure-custom-table-queries](../input-output/practice-secure-custom-table-queries.md)
-- Related: [map-drupal-security-patterns-by-context](../input-output/map-drupal-security-patterns-by-context.md)
-- Related: [practice-avoid-common-security-vulnerabilities](../input-output/practice-avoid-common-security-vulnerabilities.md)
+- Related: [map-drupal-security-patterns-by-context](../input-output/output-queries/map-drupal-security-patterns-by-context.md)
+- Related: [practice-avoid-common-security-vulnerabilities](../input-output/output-queries/practice-avoid-common-security-vulnerabilities.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

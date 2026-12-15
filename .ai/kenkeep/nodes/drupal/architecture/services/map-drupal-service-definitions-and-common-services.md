@@ -23,15 +23,15 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: medium
 ---
-A module service is a class registered in `mymodule.services.yml` with constructor arguments that reference other services or parameters. Common dependencies include `entity_type.manager`, `current_user`, `config.factory`, `logger.factory`, `messenger`, `http_client`, `cache.default`, `database`, `event_dispatcher`, and `module_handler`.
+A module service is a class registered in `mymodule.services.yml`, with arguments that reference services or parameters. Common dependencies: `entity_type.manager`, `current_user`, `config.factory`, `logger.factory`, `messenger`, `http_client`, `cache.default`, `database`, `event_dispatcher`, `module_handler`.
 
-Service definitions can use positional arguments, named constructor arguments, parameters, and `public: false` for internal services. In Drupal 10 and 11, autowiring is available for module services but is best treated as optional; prefer explicit definitions when the service ID, interface alias, or constructor argument choice must stay clear.
+Definitions can use positional or named arguments, parameters, and `public: false` for internal services. Autowiring works in Drupal 10 and 11 but is optional; define arguments explicitly when the service ID, interface alias, or argument choice must stay clear.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-advanced-drupal-service-patterns](map-advanced-drupal-service-patterns.md)
-- Related: [practice-cache-computed-service-data-with-cachebackendinterface](../../data-cache/cache-render/practice-cache-computed-service-data-with-cachebackendinterface.md)
+- Related: [practice-cache-computed-service-data-with-cachebackendinterface](../../data-cache/cache-render/cache-metadata/practice-cache-computed-service-data-with-cachebackendinterface.md)
 - Related: [practice-register-custom-plugin-managers-with-default-plugin-manager-parent](practice-register-custom-plugin-managers-with-default-plugin-manager-parent.md)
 <!-- kk:related:end -->
 

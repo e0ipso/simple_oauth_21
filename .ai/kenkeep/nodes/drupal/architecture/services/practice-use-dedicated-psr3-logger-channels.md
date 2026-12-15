@@ -19,20 +19,20 @@ kk_derived_from:
 kk_relates_to:
   - map-advanced-drupal-service-patterns
   - map-drupal-service-definitions-and-common-services
-  - map-symfony-events-and-custom-events
+  - practice-use-event-subscribers-for-events-not-entity-operations
 kk_depends_on: []
 kk_confidence: high
 ---
-Each module should define its own `logger.channel.<module>` service using `logger.channel_base` and the module name as its channel argument. In object-oriented code, inject the dedicated channel and type-hint `Psr\Log\LoggerInterface`.
+Each module defines a `logger.channel.<module>` service from `logger.channel_base` with the module name as argument. Inject it and type-hint `Psr\Log\LoggerInterface`; use static `\Drupal::logger()` only in procedural code such as hooks. Never log to another module's channel.
 
-Use PSR-3 levels according to severity and pass dynamic values through the context array with Drupal placeholders. Do not log to another module's channel; use static `\Drupal::logger()` only in procedural code such as hooks.
+Choose PSR-3 levels by severity, and pass dynamic values through the context array with Drupal placeholders.
 
 <!-- kk:related:start -->
 # Related
 
 - Related: [map-advanced-drupal-service-patterns](map-advanced-drupal-service-patterns.md)
 - Related: [map-drupal-service-definitions-and-common-services](map-drupal-service-definitions-and-common-services.md)
-- Related: [map-symfony-events-and-custom-events](map-symfony-events-and-custom-events.md)
+- Related: [practice-use-event-subscribers-for-events-not-entity-operations](../hooks-events/practice-use-event-subscribers-for-events-not-entity-operations.md)
 <!-- kk:related:end -->
 
 <!-- kk:citations:start -->

@@ -23,17 +23,17 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-API endpoints should authenticate callers and authorize the requested resource before processing. Token comparisons should use hash_equals(), and endpoints should return consistent errors where revealing existence would allow enumeration.
+Authenticate the caller and authorize the requested resource before processing. Compare tokens with `hash_equals()`, and return consistent errors where revealing existence allows enumeration.
 
-Validate JSON request bodies, required fields, types, and formats before use. Apply rate limits per IP, user, or endpoint as appropriate.
+Validate JSON bodies, required fields, types, and formats before use. Rate limit per IP, user, or endpoint as appropriate.
 
-Responses should expose only public fields, avoid internal status or debug data, set security headers, use no-store caching for sensitive data, configure CORS with an explicit origin allowlist, and log access or failures without sensitive values.
+Expose only public fields, never internal status or debug data. Set security headers, use no-store caching for sensitive data, allowlist CORS origins explicitly, and log access and failures without sensitive values.
 
 <!-- kk:related:start -->
 # Related
 
-- Related: [practice-validate-input-server-side](../security/input-output/practice-validate-input-server-side.md)
-- Related: [map-drupal-security-patterns-by-context](../security/input-output/map-drupal-security-patterns-by-context.md)
+- Related: [practice-validate-input-server-side](../security/input-output/input-files/practice-validate-input-server-side.md)
+- Related: [map-drupal-security-patterns-by-context](../security/input-output/output-queries/map-drupal-security-patterns-by-context.md)
 - Related: [map-search-api-concepts-and-extension-points](../content-model/media-seo-search/map-search-api-concepts-and-extension-points.md)
 <!-- kk:related:end -->
 
