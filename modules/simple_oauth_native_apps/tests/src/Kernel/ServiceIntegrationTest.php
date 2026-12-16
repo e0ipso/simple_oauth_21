@@ -1828,7 +1828,12 @@ final class ServiceIntegrationTest extends KernelTestBase {
        * {@inheritdoc}
        */
       public function getClientEntity(string $clientIdentifier): ?LeagueClientEntityInterface {
-        return $clientIdentifier === $this->consumer->getClientId() ? new ClientEntity($this->consumer) : NULL;
+        return match ($clientIdentifier) {
+          $this->consumer->getClientId() => new ClientEntity($this->consumer),
+          'oauth-failure' => throw OAuthServerException::invalidRequest('client_id', 'The client is not available.'),
+          'repository-failure' => throw new \RuntimeException('Internal repository detail'),
+          default => NULL,
+        };
       }
 
       /**
@@ -1847,6 +1852,7 @@ final class ServiceIntegrationTest extends KernelTestBase {
       $repository,
       $this->container->get('simple_oauth_native_apps.native_client_detector'),
       $this->container->get('simple_oauth_native_apps.redirect_uri_validator'),
+      $this->container->get('logger.channel.simple_oauth_native_apps'),
     );
     $pkce = new PkceValidationSubscriber(
       $this->container->get('simple_oauth_native_apps.pkce_enhancement'),
@@ -1884,6 +1890,18 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $refused = $authorize('in-code-native', 'plain', $pkce->onOauthRequest(...));
     $this->assertSame(400, $refused->getResponse()?->getStatusCode());
     $this->assertFalse($authorize('in-code-native', 'S256', $pkce->onOauthRequest(...))->hasResponse());
+
+    // A repository failure gets an OAuth error response, not an HTTP 500 page.
+    foreach ([$authorization->onAuthorizationRequest(...), $pkce->onOauthRequest(...)] as $subscriber) {
+      $failed = $authorize('oauth-failure', 'S256', $subscriber)->getResponse();
+      $this->assertSame(400, $failed?->getStatusCode());
+      $this->assertSame('invalid_request', json_decode((string) $failed->getContent(), TRUE)['error']);
+      $this->assertStringContainsString('no-store', (string) $failed->headers->get('Cache-Control'));
+      $failed = $authorize('repository-failure', 'S256', $subscriber)->getResponse();
+      $this->assertSame(500, $failed?->getStatusCode());
+      $this->assertSame('server_error', json_decode((string) $failed->getContent(), TRUE)['error']);
+      $this->assertStringNotContainsString('Internal repository detail', (string) $failed->getContent());
+    }
   }
 
   /**

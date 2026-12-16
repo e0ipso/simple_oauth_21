@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Drupal\simple_oauth_native_apps\EventSubscriber;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
-use Drupal\simple_oauth\Entities\ClientEntityInterface;
 use Drupal\simple_oauth_native_apps\Service\NativeClientDetector;
 use Drupal\simple_oauth_native_apps\Service\RedirectUriValidator;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\simple_oauth_native_apps\Service\UserAgentAnalyzer;
+use Drupal\simple_oauth_native_apps\Trait\ClientLookupTrait;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
@@ -26,6 +28,8 @@ use Symfony\Component\HttpFoundation\JsonResponse;
  * security responses (warn, block).
  */
 final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
+
+  use ClientLookupTrait;
 
   /**
    * The user agent analyzer service.
@@ -63,6 +67,9 @@ final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
    *   The policy resolver, optional for existing callers.
    * @param \Drupal\simple_oauth_native_apps\Service\RedirectUriValidator|null $redirectUriValidator
    *   The redirect validator, optional for existing callers.
+   * @param \Psr\Log\LoggerInterface|null $logger
+   *   The logger for client repository failures, optional for existing
+   *   callers.
    */
   public function __construct(
     UserAgentAnalyzer $user_agent_analyzer,
@@ -71,6 +78,7 @@ final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
     private readonly ?ClientRepositoryInterface $clientRepository = NULL,
     private readonly ?NativeClientDetector $nativeClientDetector = NULL,
     private readonly ?RedirectUriValidator $redirectUriValidator = NULL,
+    private readonly ?LoggerInterface $logger = NULL,
   ) {
     $this->userAgentAnalyzer = $user_agent_analyzer;
     $this->configFactory = $config_factory;
@@ -108,9 +116,13 @@ final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
     $client = NULL;
     $client_id = $request->query->all()['client_id'] ?? NULL;
     if (is_string($client_id) && $this->clientRepository !== NULL) {
-      // The repository can serve consumers that are not saved.
-      $client_entity = $this->clientRepository->getClientEntity($client_id);
-      $client = $client_entity instanceof ClientEntityInterface ? $client_entity->getDrupalEntity() : NULL;
+      try {
+        $client = $this->lookupClient($this->clientRepository, $client_id, $this->logger);
+      }
+      catch (OAuthServerException $exception) {
+        $event->setResponse($this->oauthErrorResponse($exception));
+        return;
+      }
     }
     if ($client !== NULL && $this->redirectUriValidator !== NULL) {
       $redirects = $request->query->all()['redirect_uri'] ?? NULL;

@@ -6,9 +6,10 @@ namespace Drupal\simple_oauth_native_apps\EventSubscriber;
 
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\consumers\Entity\Consumer;
-use Drupal\simple_oauth\Entities\ClientEntityInterface;
 use Drupal\simple_oauth_native_apps\Service\PKCEEnhancementService;
 use Drupal\simple_oauth_native_apps\Service\NativeClientDetector;
+use Drupal\simple_oauth_native_apps\Trait\ClientLookupTrait;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -25,6 +26,8 @@ use Symfony\Component\HttpFoundation\Request;
  * checks for OAuth authorization and token exchange flows.
  */
 final class PkceValidationSubscriber implements EventSubscriberInterface {
+
+  use ClientLookupTrait;
 
   /**
    * The PKCE enhancement service.
@@ -119,7 +122,13 @@ final class PkceValidationSubscriber implements EventSubscriberInterface {
     }
 
     // Load the client entity.
-    $client = $this->loadClient($client_id);
+    try {
+      $client = $this->loadClient($client_id);
+    }
+    catch (OAuthServerException $exception) {
+      $event->setResponse($this->oauthErrorResponse($exception));
+      return;
+    }
     if (!$client) {
       return;
     }
@@ -382,10 +391,12 @@ final class PkceValidationSubscriber implements EventSubscriberInterface {
    *
    * @return \Drupal\consumers\Entity\Consumer|null
    *   The client entity or NULL if not found.
+   *
+   * @throws \League\OAuth2\Server\Exception\OAuthServerException
+   *   The client repository failed.
    */
   protected function loadClient(string $client_id): ?Consumer {
-    $client_entity = $this->clientRepository->getClientEntity($client_id);
-    return $client_entity instanceof ClientEntityInterface ? $client_entity->getDrupalEntity() : NULL;
+    return $this->lookupClient($this->clientRepository, $client_id, $this->logger);
   }
 
   /**
