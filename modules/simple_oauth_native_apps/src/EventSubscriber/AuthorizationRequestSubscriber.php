@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Drupal\simple_oauth_native_apps\EventSubscriber;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
-use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\consumers\Entity\Consumer;
 use Drupal\simple_oauth_native_apps\Service\NativeClientDetector;
 use Drupal\simple_oauth_native_apps\Service\RedirectUriValidator;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\simple_oauth_native_apps\Service\UserAgentAnalyzer;
+use Drupal\simple_oauth_native_apps\Trait\ClientLookupTrait;
+use League\OAuth2\Server\Exception\OAuthServerException;
+use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
@@ -26,6 +28,8 @@ use Symfony\Component\HttpFoundation\JsonResponse;
  * security responses (warn, block).
  */
 final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
+
+  use ClientLookupTrait;
 
   /**
    * The user agent analyzer service.
@@ -57,20 +61,24 @@ final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
    *   The configuration factory.
    * @param \Drupal\Core\Extension\ModuleHandlerInterface $module_handler
    *   The module handler service.
-   * @param \Drupal\Core\Entity\EntityTypeManagerInterface|null $entityTypeManager
-   *   Consumer storage access, optional for existing callers.
+   * @param \League\OAuth2\Server\Repositories\ClientRepositoryInterface|null $clientRepository
+   *   The OAuth client repository, optional for existing callers.
    * @param \Drupal\simple_oauth_native_apps\Service\NativeClientDetector|null $nativeClientDetector
    *   The policy resolver, optional for existing callers.
    * @param \Drupal\simple_oauth_native_apps\Service\RedirectUriValidator|null $redirectUriValidator
    *   The redirect validator, optional for existing callers.
+   * @param \Psr\Log\LoggerInterface|null $logger
+   *   The logger for client repository failures, optional for existing
+   *   callers.
    */
   public function __construct(
     UserAgentAnalyzer $user_agent_analyzer,
     ConfigFactoryInterface $config_factory,
     ModuleHandlerInterface $module_handler,
-    private readonly ?EntityTypeManagerInterface $entityTypeManager = NULL,
+    private readonly ?ClientRepositoryInterface $clientRepository = NULL,
     private readonly ?NativeClientDetector $nativeClientDetector = NULL,
     private readonly ?RedirectUriValidator $redirectUriValidator = NULL,
+    private readonly ?LoggerInterface $logger = NULL,
   ) {
     $this->userAgentAnalyzer = $user_agent_analyzer;
     $this->configFactory = $config_factory;
@@ -107,10 +115,14 @@ final class AuthorizationRequestSubscriber implements EventSubscriberInterface {
     }
     $client = NULL;
     $client_id = $request->query->all()['client_id'] ?? NULL;
-    if (is_string($client_id) && $this->entityTypeManager !== NULL) {
-      $clients = $this->entityTypeManager->getStorage('consumer')->loadByProperties(['client_id' => $client_id]);
-      $loaded = $clients !== [] ? reset($clients) : NULL;
-      $client = $loaded instanceof Consumer ? $loaded : NULL;
+    if (is_string($client_id) && $this->clientRepository !== NULL) {
+      try {
+        $client = $this->lookupClient($this->clientRepository, $client_id, $this->logger);
+      }
+      catch (OAuthServerException $exception) {
+        $event->setResponse($this->oauthErrorResponse($exception));
+        return;
+      }
     }
     if ($client !== NULL && $this->redirectUriValidator !== NULL) {
       $redirects = $request->query->all()['redirect_uri'] ?? NULL;

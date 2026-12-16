@@ -22,7 +22,10 @@ use Drupal\Core\StringTranslation\TranslationManager;
 use Drupal\Core\StringTranslation\Translator\TranslatorInterface;
 use Drupal\Core\Validation\ConstraintValidatorFactory;
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\simple_oauth\Entities\ClientEntity;
 use Drupal\simple_oauth_native_apps\Form\ConsumerNativeAppsFormAlter;
+use Drupal\simple_oauth_native_apps\EventSubscriber\AuthorizationRequestSubscriber;
+use Drupal\simple_oauth_native_apps\EventSubscriber\PkceValidationSubscriber;
 use Drupal\simple_oauth_native_apps\Form\NativeAppsSettingsForm;
 use Drupal\simple_oauth_native_apps\Plugin\Validation\Constraint\NativeAppRedirectUri;
 use Drupal\simple_oauth_native_apps\Service\ConsumerPolicyResolver;
@@ -36,8 +39,10 @@ use Drupal\simple_oauth_native_apps\Service\RedirectUriValidator;
 use Drupal\Tests\SchemaCheckTestTrait;
 use GuzzleHttp\Psr7\Response as PsrResponse;
 use GuzzleHttp\Psr7\ServerRequest;
+use League\OAuth2\Server\Entities\ClientEntityInterface as LeagueClientEntityInterface;
 use League\OAuth2\Server\Entities\UserEntityInterface;
 use League\OAuth2\Server\Exception\OAuthServerException;
+use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -131,6 +136,7 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $this->doEffectivePkceAtRequestBoundaries();
     $this->doEnhancedPkceMethodForWebClients();
     $this->doConsumerRedirectAuthorizationPolicy();
+    $this->doPoliciesForUnsavedRepositoryClient();
     $this->doWebviewDetection();
     $this->doConsumerWebviewPolicyAndWarningResponses();
     $this->doWebviewPoliciesRespectMasterSwitch();
@@ -1796,6 +1802,106 @@ final class ServiceIntegrationTest extends KernelTestBase {
     $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
     $subscriber->onAuthorizationRequest($event);
     $this->assertFalse($event->hasResponse());
+  }
+
+  /**
+   * Tests native policies for a client that a repository serves unsaved.
+   *
+   * Needs: nothing; it resets consumers, policy records and settings first.
+   * Leaves: settings that the next helper resets.
+   */
+  protected function doPoliciesForUnsavedRepositoryClient(): void {
+    $this->resetNativeAppsState();
+    $consumer = Consumer::create([
+      'label' => 'In code native client',
+      'client_id' => 'in-code-native',
+      'confidential' => FALSE,
+      'pkce' => TRUE,
+      'redirect' => ['com.example.plugin:/callback'],
+      'native_app_override' => 'native',
+    ]);
+    $repository = new class($consumer) implements ClientRepositoryInterface {
+
+      public function __construct(private readonly Consumer $consumer) {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function getClientEntity(string $clientIdentifier): ?LeagueClientEntityInterface {
+        return match ($clientIdentifier) {
+          $this->consumer->getClientId() => new ClientEntity($this->consumer),
+          'oauth-failure' => throw OAuthServerException::invalidRequest('client_id', 'The client is not available.'),
+          'repository-failure' => throw new \RuntimeException('Internal repository detail'),
+          default => NULL,
+        };
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function validateClient(string $clientIdentifier, ?string $clientSecret, ?string $grantType): bool {
+        return $clientIdentifier === $this->consumer->getClientId();
+      }
+
+    };
+    $this->assertSame([], $this->container->get('entity_type.manager')->getStorage('consumer')->loadByProperties(['client_id' => 'in-code-native']));
+    $authorization = new AuthorizationRequestSubscriber(
+      $this->container->get('simple_oauth_native_apps.user_agent_analyzer'),
+      $this->container->get('config.factory'),
+      $this->container->get('module_handler'),
+      $repository,
+      $this->container->get('simple_oauth_native_apps.native_client_detector'),
+      $this->container->get('simple_oauth_native_apps.redirect_uri_validator'),
+      $this->container->get('logger.channel.simple_oauth_native_apps'),
+    );
+    $pkce = new PkceValidationSubscriber(
+      $this->container->get('simple_oauth_native_apps.pkce_enhancement'),
+      $this->container->get('simple_oauth_native_apps.native_client_detector'),
+      $this->container->get('logger.factory'),
+      $repository,
+    );
+    $verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    $challenges = [
+      'plain' => $verifier,
+      'S256' => rtrim(strtr(base64_encode(hash('sha256', $verifier, TRUE)), '+/', '-_'), '='),
+    ];
+    $authorize = function (string $client_id, string $method, callable $subscriber) use ($challenges): RequestEvent {
+      $request = Request::create('/oauth/authorize', 'GET', [
+        'client_id' => $client_id,
+        'redirect_uri' => 'com.example.plugin:/callback',
+        'code_challenge' => $challenges[$method],
+        'code_challenge_method' => $method,
+      ]);
+      $request->attributes->set('_route', 'oauth2_token.authorize');
+      $event = new RequestEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+      $subscriber($event);
+      return $event;
+    };
+
+    $config = $this->config('simple_oauth_native_apps.settings');
+    $config->set('allow.custom_uri_schemes', 'web')->save();
+    $refused = $authorize('in-code-native', 'S256', $authorization->onAuthorizationRequest(...));
+    $this->assertSame(400, $refused->getResponse()?->getStatusCode());
+    $this->assertFalse($authorize('unknown-client', 'S256', $authorization->onAuthorizationRequest(...))->hasResponse());
+    $config->set('allow.custom_uri_schemes', 'native')->save();
+    $this->assertFalse($authorize('in-code-native', 'S256', $authorization->onAuthorizationRequest(...))->hasResponse());
+
+    $config->set('native.enhanced_pkce', 'enhanced')->set('native.enforce', 'S256')->save();
+    $refused = $authorize('in-code-native', 'plain', $pkce->onOauthRequest(...));
+    $this->assertSame(400, $refused->getResponse()?->getStatusCode());
+    $this->assertFalse($authorize('in-code-native', 'S256', $pkce->onOauthRequest(...))->hasResponse());
+
+    // A repository failure gets an OAuth error response, not an HTTP 500 page.
+    foreach ([$authorization->onAuthorizationRequest(...), $pkce->onOauthRequest(...)] as $subscriber) {
+      $failed = $authorize('oauth-failure', 'S256', $subscriber)->getResponse();
+      $this->assertSame(400, $failed?->getStatusCode());
+      $this->assertSame('invalid_request', json_decode((string) $failed->getContent(), TRUE)['error']);
+      $this->assertStringContainsString('no-store', (string) $failed->headers->get('Cache-Control'));
+      $failed = $authorize('repository-failure', 'S256', $subscriber)->getResponse();
+      $this->assertSame(500, $failed?->getStatusCode());
+      $this->assertSame('server_error', json_decode((string) $failed->getContent(), TRUE)['error']);
+      $this->assertStringNotContainsString('Internal repository detail', (string) $failed->getContent());
+    }
   }
 
   /**

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Drupal\simple_oauth_native_apps\EventSubscriber;
 
-use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\consumers\Entity\Consumer;
 use Drupal\simple_oauth_native_apps\Service\PKCEEnhancementService;
 use Drupal\simple_oauth_native_apps\Service\NativeClientDetector;
+use Drupal\simple_oauth_native_apps\Trait\ClientLookupTrait;
+use League\OAuth2\Server\Exception\OAuthServerException;
+use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
@@ -24,6 +26,8 @@ use Symfony\Component\HttpFoundation\Request;
  * checks for OAuth authorization and token exchange flows.
  */
 final class PkceValidationSubscriber implements EventSubscriberInterface {
+
+  use ClientLookupTrait;
 
   /**
    * The PKCE enhancement service.
@@ -47,11 +51,11 @@ final class PkceValidationSubscriber implements EventSubscriberInterface {
   protected LoggerInterface $logger;
 
   /**
-   * The entity type manager.
+   * The OAuth client repository.
    *
-   * @var \Drupal\Core\Entity\EntityTypeManagerInterface
+   * @var \League\OAuth2\Server\Repositories\ClientRepositoryInterface
    */
-  protected EntityTypeManagerInterface $entityTypeManager;
+  protected ClientRepositoryInterface $clientRepository;
 
   /**
    * Constructs a PkceValidationSubscriber.
@@ -62,19 +66,19 @@ final class PkceValidationSubscriber implements EventSubscriberInterface {
    *   The native client detector service.
    * @param \Drupal\Core\Logger\LoggerChannelFactoryInterface $logger_factory
    *   The logger channel factory.
-   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entity_type_manager
-   *   The entity type manager.
+   * @param \League\OAuth2\Server\Repositories\ClientRepositoryInterface $client_repository
+   *   The OAuth client repository.
    */
   public function __construct(
     PKCEEnhancementService $pkce_enhancement_service,
     NativeClientDetector $native_client_detector,
     LoggerChannelFactoryInterface $logger_factory,
-    EntityTypeManagerInterface $entity_type_manager,
+    ClientRepositoryInterface $client_repository,
   ) {
     $this->pkceEnhancementService = $pkce_enhancement_service;
     $this->nativeClientDetector = $native_client_detector;
     $this->logger = $logger_factory->get('simple_oauth_native_apps');
-    $this->entityTypeManager = $entity_type_manager;
+    $this->clientRepository = $client_repository;
   }
 
   /**
@@ -118,7 +122,13 @@ final class PkceValidationSubscriber implements EventSubscriberInterface {
     }
 
     // Load the client entity.
-    $client = $this->loadClient($client_id);
+    try {
+      $client = $this->loadClient($client_id);
+    }
+    catch (OAuthServerException $exception) {
+      $event->setResponse($this->oauthErrorResponse($exception));
+      return;
+    }
     if (!$client) {
       return;
     }
@@ -373,18 +383,20 @@ final class PkceValidationSubscriber implements EventSubscriberInterface {
   /**
    * Loads a client entity by client ID.
    *
+   * The client repository can serve consumers that are not saved, so the
+   * consumer comes from the repository, as for Simple OAuth itself.
+   *
    * @param string $client_id
    *   The client ID.
    *
    * @return \Drupal\consumers\Entity\Consumer|null
    *   The client entity or NULL if not found.
+   *
+   * @throws \League\OAuth2\Server\Exception\OAuthServerException
+   *   The client repository failed.
    */
   protected function loadClient(string $client_id): ?Consumer {
-    $storage = $this->entityTypeManager->getStorage('consumer');
-    $clients = $storage->loadByProperties(['client_id' => $client_id]);
-
-    $client = $clients ? reset($clients) : NULL;
-    return $client instanceof Consumer ? $client : NULL;
+    return $this->lookupClient($this->clientRepository, $client_id, $this->logger);
   }
 
   /**
