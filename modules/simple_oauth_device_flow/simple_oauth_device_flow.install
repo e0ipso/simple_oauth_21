@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 use Drupal\Core\Database\Database;
 use Drupal\Core\Entity\ContentEntityTypeInterface;
+use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\simple_oauth_device_flow\Entity\DeviceCodeStorageSchema;
 use Drupal\Core\Utility\UpdateException;
 
@@ -60,6 +61,10 @@ function simple_oauth_device_flow_uninstall($is_syncing) {
  */
 function simple_oauth_device_flow_requirements($phase) {
   $requirements = [];
+  // Drupal 11.2 added the enum, and Drupal 12 removed the constants.
+  [$error, $warning, $ok] = enum_exists(RequirementSeverity::class)
+    ? [RequirementSeverity::Error, RequirementSeverity::Warning, RequirementSeverity::OK]
+    : [REQUIREMENT_ERROR, REQUIREMENT_WARNING, REQUIREMENT_OK];
 
   if ($phase === 'install' || $phase === 'runtime') {
     // Check if Simple OAuth is installed and enabled.
@@ -67,7 +72,7 @@ function simple_oauth_device_flow_requirements($phase) {
       $requirements['simple_oauth_device_flow_simple_oauth'] = [
         'title' => t('Simple OAuth Device Flow'),
         'description' => t('Simple OAuth Device Flow requires the Simple OAuth module to be installed and enabled.'),
-        'severity' => REQUIREMENT_ERROR,
+        'severity' => $error,
       ];
     }
 
@@ -76,7 +81,7 @@ function simple_oauth_device_flow_requirements($phase) {
       $requirements['simple_oauth_device_flow_consumers'] = [
         'title' => t('Simple OAuth Device Flow'),
         'description' => t('Simple OAuth Device Flow requires the Consumers module to be installed and enabled.'),
-        'severity' => REQUIREMENT_ERROR,
+        'severity' => $error,
       ];
     }
 
@@ -87,14 +92,14 @@ function simple_oauth_device_flow_requirements($phase) {
         $requirements['simple_oauth_device_flow_schema'] = [
           'title' => t('Simple OAuth Device Flow'),
           'description' => t('The oauth2_device_code table is missing. Please reinstall the module.'),
-          'severity' => REQUIREMENT_ERROR,
+          'severity' => $error,
         ];
       }
       else {
         $requirements['simple_oauth_device_flow_schema'] = [
           'title' => t('Simple OAuth Device Flow'),
           'description' => t('Database schema is properly installed.'),
-          'severity' => REQUIREMENT_OK,
+          'severity' => $ok,
         ];
       }
 
@@ -104,14 +109,14 @@ function simple_oauth_device_flow_requirements($phase) {
         $requirements['simple_oauth_device_flow_config'] = [
           'title' => t('Simple OAuth Device Flow'),
           'description' => t('Configuration is missing. Please reinstall the module.'),
-          'severity' => REQUIREMENT_WARNING,
+          'severity' => $warning,
         ];
       }
       else {
         $requirements['simple_oauth_device_flow_config'] = [
           'title' => t('Simple OAuth Device Flow'),
           'description' => t('Configuration is properly installed.'),
-          'severity' => REQUIREMENT_OK,
+          'severity' => $ok,
         ];
       }
     }

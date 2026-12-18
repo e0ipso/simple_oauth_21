@@ -16,6 +16,7 @@ use Drupal\user\UserInterface;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\RequestOptions;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Psr\Http\Message\ResponseInterface;
 
 /**
@@ -27,6 +28,7 @@ use Psr\Http\Message\ResponseInterface;
  */
 #[Group('simple_oauth_device_flow')]
 #[Group('functional')]
+#[RunTestsInSeparateProcesses]
 final class DeviceFlowFunctionalTest extends BrowserTestBase {
 
   use SimpleOauthTestTrait;

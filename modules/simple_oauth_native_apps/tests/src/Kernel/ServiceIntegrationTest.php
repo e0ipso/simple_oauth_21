@@ -44,6 +44,7 @@ use League\OAuth2\Server\Entities\UserEntityInterface;
 use League\OAuth2\Server\Exception\OAuthServerException;
 use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\Request;
@@ -64,6 +65,7 @@ use Symfony\Component\Validator\Validation;
  * Tests native apps services, event subscribers and consumer policies.
  */
 #[Group('simple_oauth_native_apps')]
+#[RunTestsInSeparateProcesses]
 final class ServiceIntegrationTest extends KernelTestBase {
 
   use SchemaCheckTestTrait;

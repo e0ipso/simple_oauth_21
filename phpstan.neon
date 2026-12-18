@@ -13,3 +13,4 @@ parameters:
     - '#Trying to mock an undefined method .* on class .*ContextRepositoryInterface#'
     - '#Attribute class PHPUnit\\Framework\\Attributes\\Group does not exist#'
     - '#Attribute class PHPUnit\\Framework\\Attributes\\DataProvider does not exist#'
+    - '#Attribute class PHPUnit\\Framework\\Attributes\\RunTestsInSeparateProcesses does not exist#'
