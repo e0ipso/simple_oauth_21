@@ -14,6 +14,7 @@ use Drupal\simple_oauth_21\Controller\OAuth21ComplianceController;
 use Drupal\simple_oauth_21\Service\OAuth21ComplianceService;
 use Drupal\simple_oauth_server_metadata\Service\ServerMetadataService;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
 
 /**
@@ -23,6 +24,7 @@ use Symfony\Component\Routing\Exception\RouteNotFoundException;
  * @runTestsInSeparateProcesses
  */
 #[Group('simple_oauth_21')]
+#[RunTestsInSeparateProcesses]
 final class OAuth21ComplianceControllerTest extends KernelTestBase {
 
   /**

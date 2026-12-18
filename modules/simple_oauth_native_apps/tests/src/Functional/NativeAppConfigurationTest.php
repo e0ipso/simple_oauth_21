@@ -8,11 +8,13 @@ use Drupal\Component\Serialization\Json;
 use Drupal\Core\Url;
 use Drupal\Tests\simple_oauth\Functional\TokenBearerFunctionalTestBase;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests the native apps settings form and the RFC 8252 HTTP flows.
  */
 #[Group('simple_oauth_native_apps')]
+#[RunTestsInSeparateProcesses]
 final class NativeAppConfigurationTest extends TokenBearerFunctionalTestBase {
 
   /**

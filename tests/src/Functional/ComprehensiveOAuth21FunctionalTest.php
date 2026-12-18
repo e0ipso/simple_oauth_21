@@ -14,6 +14,7 @@ use Drupal\simple_oauth\Oauth2ScopeInterface;
 use Drupal\simple_oauth_21\Trait\DebugLoggingTrait;
 use GuzzleHttp\RequestOptions;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Psr\Http\Message\ResponseInterface;
 
 /**
@@ -29,6 +30,7 @@ use Psr\Http\Message\ResponseInterface;
 #[Group('simple_oauth_21')]
 #[Group('functional')]
 #[Group('oauth_comprehensive')]
+#[RunTestsInSeparateProcesses]
 final class ComprehensiveOAuth21FunctionalTest extends BrowserTestBase {
 
   use DebugLoggingTrait;
