@@ -156,6 +156,7 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
     $this->doLegacyUpdateStopsOnIndexConflict();
     $this->doModuleInstallerCreatesSchema();
     $this->doDeviceCodeColumnsRejectNull();
+    $this->doRuntimeRequirementsReportInstalledModule();
     // Logging.
     $this->doLifecycleHooksLogWithoutRequestData();
     $this->doIssuanceAndDecisionLogsOmitCredentials();
@@ -427,6 +428,27 @@ final class DeviceFlowIntegrationTest extends KernelTestBase {
         $this->assertSame(0, (int) $database->select('oauth2_device_code')->countQuery()->execute()->fetchField());
       }
     }
+  }
+
+  /**
+   * Tests the status report entries of an installed module.
+   *
+   * Needs: the module installed with its configuration.
+   * Leaves: nothing changed.
+   */
+  private function doRuntimeRequirementsReportInstalledModule(): void {
+    require_once $this->root . '/core/includes/install.inc';
+    $this->container->get('module_handler')->loadInclude('simple_oauth_device_flow', 'install');
+
+    $descriptions = array_map(
+      static fn(array $requirement): string => (string) $requirement['description'],
+      simple_oauth_device_flow_requirements('runtime'),
+    );
+
+    $this->assertSame([
+      'simple_oauth_device_flow_schema' => 'Database schema is properly installed.',
+      'simple_oauth_device_flow_config' => 'Configuration is properly installed.',
+    ], $descriptions);
   }
 
   /**
