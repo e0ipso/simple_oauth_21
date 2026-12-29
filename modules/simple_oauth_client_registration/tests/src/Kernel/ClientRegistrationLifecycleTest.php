@@ -1221,9 +1221,9 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
     $this->deleteClients();
     $service = $this->registration();
     foreach ([
-      new ClientRegistration(softwareId: str_repeat('a', 256)),
-      new ClientRegistration(softwareVersion: str_repeat('b', 256)),
-      new ClientRegistration(contacts: ['not an email']),
+      new ClientRegistration(redirectUris: ['https://example.org/callback'], softwareId: str_repeat('a', 256)),
+      new ClientRegistration(redirectUris: ['https://example.org/callback'], softwareVersion: str_repeat('b', 256)),
+      new ClientRegistration(redirectUris: ['https://example.org/callback'], contacts: ['not an email']),
       new ClientRegistration(redirectUris: ['https://example.org/' . str_repeat('a', 256)]),
     ] as $input) {
       try {
@@ -1368,7 +1368,7 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
   }
 
   /**
-   * Tests an installed plugin grant is accepted only after it is allowed.
+   * Tests an allowed plugin grant and the redirect URIs that grants require.
    *
    * Needs: native apps installed, and allowed_grant_types without
    * "native_app_authorization_code".
@@ -1395,6 +1395,20 @@ final class ClientRegistrationLifecycleTest extends KernelTestBase {
     $settings->set('allowed_grant_types', [...$original['allowed_grant_types'], 'native_app_authorization_code'])->save();
     $data = $this->registration()->registerClient($serializer->denormalize($metadata, ClientRegistration::class));
     $this->assertSame(['native_app_authorization_code'], $data['grant_types']);
+
+    // Requested grant types. An empty list selects the configured defaults.
+    $storage = $this->container->get('entity_type.manager')->getStorage('consumer');
+    $count = $storage->getQuery()->accessCheck(FALSE)->count()->execute();
+    foreach ([[], ['authorization_code'], ['native_app_authorization_code']] as $grant_types) {
+      try {
+        $this->registration()->registerClient(new ClientRegistration(grantTypes: $grant_types));
+        $this->fail('Registered without a redirect URI: ' . json_encode($grant_types));
+      }
+      catch (BadRequestHttpException $e) {
+        $this->assertSame('redirect_uris must be a non-empty array', $e->getMessage());
+      }
+    }
+    $this->assertSame($count, $storage->getQuery()->accessCheck(FALSE)->count()->execute());
     $settings->setData($original)->save();
   }
 

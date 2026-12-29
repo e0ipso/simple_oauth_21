@@ -438,7 +438,7 @@ All endpoints return RFC 7591 compliant error responses:
 
 ### Required Fields
 
-- **redirect_uris**: Array of valid redirect URIs (required for most grant types)
+- **redirect_uris**: Array of valid redirect URIs. Required when the client gets the `authorization_code` or `native_app_authorization_code` grant type, also from the default grant types. A registration without it returns 400 `invalid_client_metadata`.
 
 ### Optional Fields
 

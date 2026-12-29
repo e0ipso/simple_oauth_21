@@ -42,6 +42,14 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
   ];
 
   /**
+   * Grant types that return the authorization response to a redirect URI.
+   */
+  private const REDIRECT_GRANT_TYPES = [
+    'authorization_code',
+    'native_app_authorization_code',
+  ];
+
+  /**
    * Temporarily stores the generated secret for return in response.
    *
    * @var string|null
@@ -87,10 +95,18 @@ final class ClientRegistrationService implements ClientRegistrationOperationsInt
    *
    * @throws \InvalidArgumentException
    *   When client data contains invalid values.
+   * @throws \Symfony\Component\HttpKernel\Exception\BadRequestHttpException
+   *   When a grant type needs a redirect URI and there is none, or when the
+   *   completed consumer is not valid.
    */
   public function createConsumer(ClientRegistration $clientData): ConsumerInterface {
     $clientData->validateRedirectUris();
     $grant_types = $this->resolveGrantTypes($clientData->grantTypes);
+    // RFC 7591 section 2: clients that use flows with redirection must register
+    // their redirect URIs. Defaults count too, so check the resolved list.
+    if ($clientData->redirectUris === [] && array_intersect($grant_types, self::REDIRECT_GRANT_TYPES)) {
+      throw new BadRequestHttpException('redirect_uris must be a non-empty array');
+    }
 
     // Generate unique client ID.
     $client_id = $this->generateClientId();
