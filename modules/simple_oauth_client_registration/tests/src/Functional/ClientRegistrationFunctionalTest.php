@@ -215,6 +215,7 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
     $cases = [
       'empty body' => [],
       'invalid JSON' => [RequestOptions::BODY => 'invalid json{'],
+      'empty JSON object' => [RequestOptions::BODY => '{}'],
       'invalid redirect URI' => [
         RequestOptions::JSON => [
           'client_name' => 'Invalid Client',
@@ -616,9 +617,9 @@ final class ClientRegistrationFunctionalTest extends BrowserTestBase {
    *   logged in in the browser session.
    */
   protected function doGrantTypeAllowlist(): void {
+    // The device grant has no redirect, so the client omits redirect_uris.
     $metadata = [
       'client_name' => 'Device grant client',
-      'redirect_uris' => ['https://example.com/callback'],
       'grant_types' => [self::DEVICE_GRANT],
     ];
     $response = $this->httpClient->post($this->buildUrl('/oauth/register'), [

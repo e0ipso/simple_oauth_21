@@ -695,6 +695,11 @@ Each of the list fields `redirect_uris`, `contacts`, `grant_types` and
 `response_types` accepts a maximum of 10 values. A longer list returns HTTP 400
 with `error: "invalid_client_metadata"`.
 
+`redirect_uris` is required when the client gets the `authorization_code` or
+`native_app_authorization_code` grant type, also from the default grant types.
+Without it, registration returns HTTP 400 with
+`error: "invalid_client_metadata"`.
+
 Redirects are validated as a complete list before any consumer is saved. Public
 web hosts require HTTPS, including when `application_type` is `native`. Explicit
 `application_type: "web"` permits only HTTPS redirects. Native clients may use
